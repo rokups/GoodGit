@@ -388,9 +388,9 @@ GG_TEST("undo", "every everyday mutation can be undone")
         s.dialogButton("Rename branch", "Rename");
     });
     check("delete branch", [&] {
-        s.contextMenu("//Branches/branch_victim/###branch_victim", "Delete/Local");
-        s.dialogOpen("Delete branch");
-        s.dialogButton("Delete branch", "Delete");
+        s.contextMenu("//Branches/branch_victim/###branch_victim", "Forget local");
+        s.dialogOpen("Forget local branch");
+        s.dialogButton("Forget local branch", "Forget local");
     });
     check("check out", [&] { s.contextMenu("//Branches/branch_victim/###branch_victim", "Check out"); });
     check("tag", [&] {

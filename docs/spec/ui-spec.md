@@ -59,7 +59,7 @@ name, then its branch, upstream and ahead/behind directly after it, dimmed; the 
 shortened in the middle as History badges are, and the tooltip gives the path and the full names; the field is as
 wide as the longest row of all, at least 16 font sizes, so the width does not change while the user types a filter;
 the current repository is marked; the number of recent repositories has no limit; up to 12 rows are drawn in the menu itself, so Left and Right reach the menu bar as on any menu item, and more rows scroll in a child area `##recent_rows` of 12 rows, so the field stays in view and the scrollbar does not clip the widest row (Right on a row of the child also moves to the next top menu; the layout follows the number of all rows, not of the rows the filter leaves); with no match the list shows "No match"; the filter is empty at each opening; Delete forgets the hovered or focused entry other than the current repository, also inside the scroll area) · Open working directory ·
-Copy path · Close repository `Ctrl+W` · Refresh `F5` · — · **N** Fetch · Fetch more… · Forget… · Pull · Push · — ·
+Copy path · Close repository `Ctrl+W` · Refresh `F5` · — · **N** Fetch · Fetch more… · Forget local… · Pull · Push · — ·
 Settings… · Quit `Ctrl+Q`.
 
 **Commit** (M, renamed from "Change"): New commit `Ctrl+N` · Commit… ·
@@ -77,7 +77,7 @@ Branches, Tags, Worktrees, Remotes, Stashes, Reflog, Operations) · Previous cha
 Left to right, each button has a tooltip with its shortcut:
 New `##tb_new` · Commit `##tb_commit` (always "Commit", whatever is selected; the dialog's
 *Amend* checkbox amends HEAD) · Undo `##tb_undo` ·
-Redo `##tb_redo` · Refresh `##tb_refresh` · **N** Fetch `##tb_fetch` + `##tb_fetch_menu` (items: Fetch <remote> · Fetch and prune · Fetch tags · Fetch more… · Forget…) ·
+Redo `##tb_redo` · Refresh `##tb_refresh` · **N** Fetch `##tb_fetch` + `##tb_fetch_menu` (items: Fetch <remote> · Fetch and prune · Fetch tags · Fetch more… · Forget local…) ·
 Pull `##tb_pull` + `##tb_pull_menu` (badge ↓n) · Push `##tb_push` + `##tb_push_menu` (badge ↑n) ·
 **N** Stash `##tb_stash` · Pop `##tb_pop` · repository switcher `##tb_repo` (combo of open and
 recent repositories, as wide as the name it shows (12 to 28 font sizes; a longer name loses its start to an ellipsis, so its base name stays, and a tooltip on the closed combo gives the whole name; the list is the Recent menu list: rows `switch_<n>`, filter field `##tb_repo_filter`, the same detail, "No match" text and filter, which is empty at each opening; with more than 12 recent repositories (no limit; the rows of a shorter list are drawn directly in the popup) the rows scroll in a child area of 12 rows, so the field stays in view, the scrollbar does not clip the widest row, the area starts at the top at each opening (a popup that starts on the current row keeps its scroll) and Down on the last row goes to the first row; the list is as wide as its longest row and the field fills it; the current repository is shown selected; the popup starts on the current row, not on the field); Enter opens it, Down walks the entries, Enter switches, Delete forgets the focused entry other than the current one) · folder `##tb_open` (opens the working directory in the file manager) ·
@@ -296,7 +296,7 @@ stays as it is (it is only limited to 50–300 % on load).
   the list starts at the oldest selected commit and the selected commits start selected in the editor) |
   Cherry-pick · Cherry-pick (no commit) · Revert · Revert (no commit) (with several selected commits: "Cherry-pick 3 commits" and so on) | Edit commit (checkout detached) · Duplicate · Squash… · Split… · Simplify parents ·
   Discard commit… | *Go to parent* · *Go to child* · *Filter by author* · Copy ▸ (ID, Full description) · Expand / Collapse merged history. The menu has no branch actions
-  (Delete branch, Push): the menu of a branch badge has them (right click on the badge).
+  (Forget local, Push): the menu of a branch badge has them (right click on the badge).
   *Go to parent* and *Go to child* (single selected commit) reveal and select the commit: one parent or child is
   a plain item, more (a merge commit; a commit with several children among the loaded rows) are a submenu with
   an item "\<short ID\> \<subject\>" each (ids `###go_<ID>`). *Go to parent* is disabled for a root commit
@@ -800,8 +800,8 @@ the panel without touching the repository.
   rows is open; the user can close it. When the filter is cleared, the node returns to the state it had before. Context:
   Reveal · Copy name · Check out · Create branch… (the `Create branch` dialog with this branch as the start point; a
   remote-tracking branch has it too, next to Create local branch…) · Merge into HEAD · Rebase HEAD onto branch · Push · Push to… ·
-  Reconcile with remote/branch… · Rename… · Delete ▸ (Local / on <remote> / Local and all
-  remotes; a delete on a remote, here or by Delete on remote…, also unsets the upstream of every local branch that
+  Reconcile with remote/branch… · Rename… · Forget local · Delete remote · Forget local and delete remote
+  (a delete on a remote, here or by Delete remote…, also unsets the upstream of every local branch that
   tracked the deleted remote branch, after each successful remote delete; a failed delete changes nothing) · N: Set upstream… · Unset upstream · Fast-forward to upstream · Pull (current branch) ·
   Remote <name> ▸ (only when the branch has exactly one remote-tracking branch, by its name or as its upstream: that
   branch's menu without Check out and Create local branch…, plus Set as upstream, disabled when it is the upstream; with two or more, the child rows have the menus) ·
@@ -824,16 +824,16 @@ the panel without touching the repository.
   selects the rows from the anchor to the clicked row. A selection holds one kind of rows: local, or remote-tracking. A click
   on a row of the other kind starts a new selection. Esc clears the selection (not while a popup is open or the filter field
   has the key). With two or more selected rows, the context menu is the menu of the selection, not of one row.
-  Local rows: Show/Hide in History (`###history_visibility`) · Delete ▸ Local / On its remote / Local and all remotes. "Local" and
-  "Local and all remotes" open the dialog `Delete branches` (mode 0 and 2). "On its remote" opens it with the upstream refs (mode 1);
+  Local rows: Show/Hide in History (`###history_visibility`) · Forget local · Delete remote · Forget local and delete remote. "Forget local" and
+  "Forget local and delete remote" open the dialog `Forget local branches` or `Forget local and delete remote branches` (mode 0 and 2). "Delete remote" opens `Delete remote branches` with the upstream refs (mode 1);
   it is disabled when no selected branch has an upstream. The current branch is not in the list; the dialog shows a note.
-  Remote-tracking rows: Show/Hide in History · Delete on remote… (the `Delete branches` dialog, on the server) · Forget…
-  (the `Forget` dialog: only local refs, one journaled operation, one Undo). A single remote-tracking row has Forget… after
-  Delete on remote…. A plain Fetch does not bring a forgotten ref back; Fetch more… lists it again.
+  Remote-tracking rows: Show/Hide in History · Delete remote… (the `Delete remote branches` dialog, on the server) · Forget local…
+  (the `Forget local` dialog: only local refs, one journaled operation, one Undo). A single remote-tracking row has Forget local… after
+  Delete remote…. A plain Fetch does not bring a forgotten ref back; Fetch more… lists it again.
   Group rows (a folder of the local or remote section, subgroups included): after Show/Hide in History, a group of local
-  branches has Delete ▸ Local / On its remote / Local and all remotes, with the dialog and rules of the selection menu;
-  "On its remote" is enabled only when a branch of the group has an upstream. A group of remote-tracking branches has
-  Delete on remote… and Forget… for all its branches. Delete is disabled while an operation runs.
+  branches has Forget local · Delete remote · Forget local and delete remote, with the dialog and rules of the selection menu;
+  "Delete remote" is enabled only when a branch of the group has an upstream. A group of remote-tracking branches has
+  Delete remote… and Forget local… for all its branches. These items are disabled while an operation runs.
   Check out on a remote-tracking branch (the menu item, the row's `act_checkout` button and the double click on its
   badge in History) has one result: a local branch of the short name is checked out; without one, the *Create branch*
   dialog opens (name: the short name, at: the remote-tracking branch, *Check out after creating* on), and nothing is
@@ -859,13 +859,13 @@ the panel without touching the repository.
   the name below the folder. The tooltip has the full name when a folder cuts it. The tooltip of an annotated
   tag also shows its message.
   A row has the menu item Show/Hide in History. The keys are the same as in Branches.
-  The context menu of a row has: Reveal · Copy name · Delete · N: Push tag · Delete on remote.
+  The context menu of a row has: Reveal · Copy name · Forget local · Delete remote on <remote> (one item for each remote that has the tag) · N: Push tag.
   A folder row has the menu item `###history_visibility`. It shows or hides all tags below the folder.
-  Ctrl shows only these tags. A folder row also has Delete ▸ Local / On <remote> for all tags below it.
+  Ctrl shows only these tags. A folder row also has Forget local · Delete remote on <remote> for all tags below it.
   These items are the same as the items of the menu of a selection.
   Selection (**N**): rows select as in Branches (click, Ctrl-click, Shift-click in the order drawn, Esc) of tag rows. With two or
-  more selected tags the menu is: Show/Hide in History · Delete ▸ Local / On <remote> (one item for each remote; its label
-  adds "(checking...)" or "(not checked)" while the tags on the remote are unknown). Each item opens the dialog `Delete tags`.
+  more selected tags the menu is: Show/Hide in History · Forget local · Delete remote on <remote> (one item for each remote; its label
+  adds "(checking...)" or "(not checked)" while the tags on the remote are unknown). Each item opens the dialog `Forget local tags` or `Delete remote tags`.
 - **Repositories** `"Repositories"` (N): the permanent repository list of the settings (`repositories`:
   `[{path, alias}]`, no limit; each opened or dropped repository is added, except a linked worktree,
   see below; a settings file without the key starts with the recent list) as a tree. An alias `group/subgroup/name` puts a repository in groups
@@ -968,8 +968,8 @@ the panel without touching the repository.
     shows git's lines.
   - `Repair worktree`: *Location* `##path` (the worktree's path; the new one if it was moved by
     hand) · *Repair* / *Cancel*; a notification shows git's repair lines.
-- **Remotes** `"Remotes"`: rows `remote_<name>` with URL. Context: Copy name · Fetch · Fetch and prune · Fetch more… · Forget… · Pull ·
-  Delete · N: Edit URL… · Prune on fetch (checkbox) · Fetch all. Header: Add remote…
+- **Remotes** `"Remotes"`: rows `remote_<name>` with URL. Context: Copy name · Fetch · Fetch and prune · Fetch more… · Forget local… · Pull ·
+  Remove remote · N: Edit URL… · Prune on fetch (checkbox) · Fetch all. Header: Add remote…
 - **Stashes** `"Stashes"` (N): rows `stash_<n>` (index, message, base, date). Context: Apply ·
   Apply (restore index) · Pop · Pop (restore index) · Branch from stash… · Drop… · Copy (the one ID item, after a separator: on
   the drawn base ID, the base's; off it, and when opened with `Alt+Space`, the stash's commit, followed by
@@ -989,8 +989,8 @@ the panel without touching the repository.
 ## 9. Dialogs
 Each dialog is a modal popup with the given name and OK/Cancel buttons `OK##<dialog>` and
 `Cancel##<dialog>`:
-`Commit`, `Create branch`, `Rename branch`, `Check out branch` (buttons *Detach and check out* / *Cancel*), `Delete branch`, `Delete branches` (check list `##branches`; the message names the mode: local, on their remotes, or local and every remote; a warning lists branches that are not merged, they are deleted with force; buttons *Delete* / *Cancel*), `Delete tags` (check list `##tags`, "Delete these tags?" or "Delete these tags on '<remote>'?"; buttons *Delete* / *Cancel*), `Move branch`,
-`Create tag`, `Add remote`, `Edit remote URL`, `Fetch more` (combo `##remote`, check lists `##branches` and `##tags` with a filter, buttons *Fetch* / *Cancel*), `Forget` (combo `##remote`, check lists `##branches` and `##tags`, buttons *Forget* / *Cancel*; opened from a row menu it has only the list `##branches` with the selected refs), `Clone repository`, `Initialize repository`,
+`Commit`, `Create branch`, `Rename branch`, `Check out branch` (buttons *Detach and check out* / *Cancel*), `Forget local branch`, `Delete remote branch`, `Forget local and delete remote branch` and the same with `branches` (check list `##branches`; the title and the message name the mode: local, on their remotes, or local and every remote; a warning lists branches that are not merged, they are deleted with force; buttons *Forget local* / *Delete remote* / *Forget local and delete remote* and *Cancel*), `Forget local tags` / `Delete remote tags` (check list `##tags`, "Forget these tags in this repository?" or "Delete these tags on '<remote>'?"; buttons *Forget local* / *Delete remote* and *Cancel*), `Move branch`,
+`Create tag`, `Add remote`, `Edit remote URL`, `Fetch more` (combo `##remote`, check lists `##branches` and `##tags` with a filter, buttons *Fetch* / *Cancel*), `Forget local` (combo `##remote`, check lists `##branches` and `##tags`, buttons *Forget local* / *Cancel*; opened from a row menu it has only the list `##branches` with the selected refs), `Clone repository`, `Initialize repository`,
 `Push to`, `Force push`, `Stash changes`, `Drop stash`, `Branch from stash`, `Discard changes`,
 `Apply patch`, `Save patch`, `Stash and switch`, `Stash and pull`, `Push refused`,
 `Credentials` (askpass), `Rewrite published history`, `Non-text conflicts` (pre-flight, Phase
@@ -1013,8 +1013,8 @@ conflict-marker warning shows in both modes (not with *message only*). Amending 
 A dialog with a text field keeps the first focus on that field. Enter in a text field presses the confirm button.
 The confirm button of a destructive action has the danger color (`Palette::errorBg`, reddish in the dark
 theme) and not the accent color. The keyboard focus of that dialog starts on *Cancel*. Set `FormButton::danger`
-for these dialogs: *Delete branch*, *Delete branches*, *Delete tags*, *Delete remote*, *Delete files*, *Discard changes* (all forms), *Reset hard*, *Force push*,
-*Rewrite published history* (button *Rewrite*), *Forget*, *Discard commit*, *Discard commit and descendants*, *Drop stash*, *Clear stashes*,
+for these dialogs: *Forget local branch(es)*, *Delete remote branch(es)*, *Forget local and delete remote branch(es)*, *Forget local tags*, *Delete remote tags*, *Remove remote*, *Delete files*, *Discard changes* (all forms), *Reset hard*, *Force push*,
+*Rewrite published history* (button *Rewrite*), *Forget local*, *Discard commit*, *Discard commit and descendants*, *Drop stash*, *Clear stashes*,
 *Remove worktree*, *Remove worktree with changes* (button *Delete changes and remove*), *Remove submodule*. The labels and the IDs of the buttons stay the same.
 
 ## 10. States

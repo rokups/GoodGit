@@ -195,7 +195,7 @@ Legend: **K** = keep as is. **M** = keep the UI entry point but map it to Git se
 - **K** Main menu:
   - **Repository:** Open… (Ctrl+O), Initialize…, Clone…, Recent ▸ (filterable; shows
     branch, upstream and ahead/behind), Open working directory, Copy path, Close repository
-    (Ctrl+W), Refresh (F5), **N** Fetch / Fetch more… / Forget… / Pull / Push (same behavior as the toolbar),
+    (Ctrl+W), Refresh (F5), **N** Fetch / Fetch more… / Forget local… / Pull / Push (same behavior as the toolbar),
     Settings…, Quit.
   - **Change** → rename to **Commit**: New commit (Ctrl+N), Commit… (its *Amend* checkbox amends HEAD), and the
     selected-commit actions (§4.3).
@@ -209,7 +209,7 @@ Legend: **K** = keep as is. **M** = keep the UI entry point but map it to Git se
 - **N** Toolbar **Fetch / Pull / Push** group, placed after Refresh. All three run through
   the `git` CLI (T1), on a worker, with progress and Cancel in the activity area (§3.1).
   - **Fetch:** fetches all remotes. The dropdown arrow offers: a single remote, "Fetch and
-    prune", "Fetch tags", "Fetch more…", and "Forget…" (§4.8).
+    prune", "Fetch tags", "Fetch more…", and "Forget local…" (§4.8).
   - **Pull:** updates the current branch from its upstream, following `pull.rebase` /
     `pull.ff`.
     - Shows an **incoming count badge** (↓n), taken from the last fetch.
@@ -370,7 +370,7 @@ the History panel list newly conflicted commits. See §5, decision R1.
 | Squash… / with descendants | **M** | Fold into a parent or a chosen target (fixup/squash) |
 | Split… | **M** | Split a commit by selected files into two commits |
 | Restore… | **M** | Restore paths in a commit from another commit (rewrite), or restore the working tree from a commit (`git restore --source`) |
-| Discard commit… / Discard commit and descendants… | **M** | Both ask for confirmation first. Discard commit drops the commit and rebases its descendants. Discard commit and descendants drops the commit and all its descendants. Optionally delete the remote branch too |
+| Discard commit… / Discard commit and descendants… | **M** | Both ask for confirmation first. Discard commit drops the commit and rebases its descendants. Discard commit and descendants drops the commit and all its descendants. Optionally forget the local branches that only point into it and delete remote |
 | Simplify parents | **M** | Remove redundant merge parents |
 | Move @ to previous/next | **M** | Check out the parent/child commit. Detach if it is not a branch tip |
 | Reorder (drag) | **M** | Move a commit before or after another in the same chain, or copy it there |
@@ -450,17 +450,17 @@ the History panel list newly conflicted commits. See §5, decision R1.
 - **K Branches:** Create branch, filter. The context menu has Show in History or Hide in History
   for the branch (Ctrl held while the user chooses it makes the branch the only one). A row has no eye button. The current branch is outlined. Context menu:
   Reveal, Copy name, Check out, Merge into @, Rebase @ onto branch, Push, Push to…,
-  Reconcile with remote/branch…, Rename…, Delete ▸ (Local / a given remote / Local and all
-  remotes). **N** Set/unset upstream, Fast-forward to upstream, Pull (for the current
+  Reconcile with remote/branch…, Rename…, Forget local, Delete remote, Forget local and
+  delete remote. **N** Set/unset upstream, Fast-forward to upstream, Pull (for the current
   branch).
   **N** Rows select: click, Ctrl-click, Shift-click for a range; one kind of rows (local or remote-tracking) at a time.
-  Two or more local rows: Show/Hide in History, Delete ▸ Local / On its remote / Local and all remotes. Each opens the
-  dialog "Delete branches": a check list, the merged state of each branch, and a warning for unmerged branches (deleted with force).
-  Two or more remote-tracking rows: Show/Hide in History, "Delete on remote…" (on the server) and "Forget…" (local refs only).
-  **N** A group row (a folder, subgroups included) has Show/Hide in History and then Delete items for all branches of the group.
-  A group of local branches: Delete ▸ Local / On its remote / Local and all remotes, with the same dialog and rules as the
-  menu of many rows. "On its remote" is enabled only if a branch of the group has an upstream. A group of remote-tracking
-  branches: "Delete on remote…" and "Forget…". Delete is disabled while an operation runs.
+  Two or more local rows: Show/Hide in History, Forget local, Delete remote, Forget local and delete remote. Each opens the
+  dialog "Forget local branches", "Delete remote branches" or "Forget local and delete remote branches": a check list, the merged state of each branch, and a warning for unmerged branches (deleted with force).
+  Two or more remote-tracking rows: Show/Hide in History, "Delete remote…" (on the server) and "Forget local…" (local refs only). "Forget local" removes the ref in this repository only. "Delete remote" removes the ref on the server.
+  **N** A group row (a folder, subgroups included) has Show/Hide in History and then Forget and Delete items for all branches of the group.
+  A group of local branches: Forget local, Delete remote, Forget local and delete remote, with the same dialog and rules as the
+  menu of many rows. "Delete remote" is enabled only if a branch of the group has an upstream. A group of remote-tracking
+  branches: "Delete remote…" and "Forget local…". These items are disabled while an operation runs.
   **N** The remote refs of a local branch are its same-name refs in every remote, plus its
   upstream ref. A branch with one remote ref shows a `@<remote>` suffix that is not dimmed: it names the upstream, or else the ref, and
   its menu has a "Remote <name>" submenu: the menu of the remote ref plus "Set as upstream". A
@@ -470,11 +470,11 @@ the History panel list newly conflicted commits. See §5, decision R1.
   also shows or hides the remote refs. The Remotes section of the panel stays: one node for each
   remote with all its remote-tracking refs, each with its own menu item. Each node starts closed. A
   filter opens a node that has matches. Clearing the filter restores the earlier state.
-- **K Tags:** Create tag, filter, Show or Hide in History (menu item), Reveal, Copy, Delete.
-  **N** Annotated tags (message), push tag, delete a remote tag.
+- **K Tags:** Create tag, filter, Show or Hide in History (menu item), Reveal, Copy, Forget local.
+  **N** Annotated tags (message), push tag, delete a remote tag ("Delete remote on <remote>").
   **N** Tags with a "/" in the name group in folders as local branches do.
-  A folder has Show/Hide in History and Delete ▸ Local / On <remote> for the tags below it.
-  **N** Tag rows select as branch rows do. Two or more tags: Show/Hide in History, Delete ▸ Local / On <remote>, in the dialog "Delete tags".
+  A folder has Show/Hide in History and Forget local · Delete remote on <remote> for the tags below it.
+  **N** Tag rows select as branch rows do. Two or more tags: Show/Hide in History, Forget local, Delete remote on <remote>, in the dialog "Forget local tags" or "Delete remote tags".
 - **N Repositories:** every usable repository in the list is expandable (GG-15), as with submodules. Its worktrees
   are the children, and a click opens one, as in the Worktrees panel. A repository without worktrees and
   submodules expands to nothing.
@@ -492,8 +492,8 @@ the History panel list newly conflicted commits. See §5, decision R1.
   **N** Rename…: sets a display name only. The name is app state in settings.json
   (`repoState`, key: the git common directory, then the worktree id). Git, the directory and the
   id do not change. An empty name clears it. It is not undoable.
-- **K Remotes:** list, Add remote, Delete, Copy name, Fetch, Pull. **N** Edit URL, prune
-  on fetch, Fetch all, Fetch and prune, Fetch more…, Forget….
+- **K Remotes:** list, Add remote, Remove remote, Copy name, Fetch, Pull. **N** Edit URL, prune
+  on fetch, Fetch all, Fetch and prune, Fetch more…, Forget local….
 - **N Stashes panel** (§4.9).
 - **K Reflog panel:** HEAD reflog with filter. Copy/reveal old and new commits, and create
   a branch from either. **N** Choose a reflog: HEAD, any branch, or stash.
@@ -524,14 +524,14 @@ the History panel list newly conflicted commits. See §5, decision R1.
   and shows "Checking..." while it waits. The remote default is the remote of the menu item, else
   `origin`, else the first. The "Fetch" button needs one checked name. It fetches only the
   checked branches and tags and prunes nothing. A plain fetch then keeps these branches current.
-- **N** **Forget…** (toolbar dropdown, Repository menu, remote context menu) opens the
-  dialog "Forget". It has a Remote combo, a Branches check list and a Tags check list. The
+- **N** **Forget local…** (toolbar dropdown, Repository menu, remote context menu) opens the
+  dialog "Forget local". It has a Remote combo, a Branches check list and a Tags check list. The
   Branches list shows the remote-tracking branches of the remote. The Tags list shows the local
-  tags that are also on the remote, and shows "Checking..." while it reads them. The "Forget"
+  tags that are also on the remote, and shows "Checking..." while it reads them. The "Forget local"
   button needs one checked name. It deletes the checked refs in one journaled operation. Undo
   restores them. The upstream config of a local branch that tracks a forgotten ref stays. The
   branch shows "(gone)". A later "Fetch more…" brings the refs back. A plain gg Fetch does not.
-  **N** The context menu of a remote-tracking branch has "Forget…" after "Delete on remote…". With two or more selected
+  **N** The context menu of a remote-tracking branch has "Forget local…" after "Delete remote…". With two or more selected
   rows, it opens the dialog with all of them checked. It runs as one journaled operation with one Undo.
 - **N** Push `--set-upstream` for a new branch, push tags, and Force-with-lease as the only
   force option.

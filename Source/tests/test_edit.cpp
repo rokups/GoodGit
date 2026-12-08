@@ -738,7 +738,7 @@ GG_TEST("edit", "drop a commit (D) and a commit with its descendants (Shift+D)")
     ctx->ItemClick(rowRef(r.s1).c_str());
     ctx->KeyPress(ImGuiMod_Shift | ImGuiKey_D);
     GG_REQUIRE(s.dialogOpen("Discard commit and descendants"));
-    s.dialogCheck("Discard commit and descendants", "delete_remote", "Also delete them on their remote");
+    s.dialogCheck("Discard commit and descendants", "delete_remote", "Also delete remote");
     s.dialogButton("Discard commit and descendants", "Discard");
     // side is on its remote: rewriting it asks first.
     GG_REQUIRE(s.dialogOpen("Rewrite published history?"));
@@ -1384,7 +1384,7 @@ GG_TEST("edit", "by mouse: the commit menu's items, create tag, new commit, a co
     // Drop commit and descendants: s1 dropped; side (which only pointed into it) is kept at its parent.
     s.contextMenu(rowRef(r.s1).c_str(), "Discard commit and descendants...", true);
     GG_REQUIRE(s.dialogOpen("Discard commit and descendants"));
-    s.dialogCheck("Discard commit and descendants", "delete_branches", "Delete the branches that only point into it", false);
+    s.dialogCheck("Discard commit and descendants", "delete_branches", "Forget the local branches that only point into it", false);
     s.dialogButton("Discard commit and descendants", "Discard");
     GG_CHECK(s.waitUntil([&] { return s.revParse(r.path, "side") == r.c2; }));
     s.settle();

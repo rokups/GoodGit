@@ -1519,7 +1519,7 @@ GG_TEST("history", "a right click on a remote branch badge and on a tag badge sh
     GG_CHECK(hasBadge(findRow(s, remoteTip), ggui::core::RefKind::RemoteBranch, "origin/main"));
     GG_REQUIRE(s.waitUntil([&] { return badgeShown(s, remoteTip, "origin/main"); }));
     clickBadge(s, remoteTip, "origin/main", ImGuiMouseButton_Right);
-    GG_REQUIRE(s.waitUntil([&] { return s.itemExists("//$FOCUSED/Delete on remote..."); }));
+    GG_REQUIRE(s.waitUntil([&] { return s.itemExists("//$FOCUSED/Delete remote..."); }));
     GG_CHECK(s.itemExists("//$FOCUSED/Create local branch..."));
     GG_CHECK(s.itemExists("//$FOCUSED/Create branch..."));
     GG_CHECK(!s.itemExists("//$FOCUSED/Create tag..."));
@@ -1884,7 +1884,7 @@ GG_TEST("history", "a click on a merged pill acts on the local branch")
     GG_REQUIRE(s.waitUntil([&] { return badgeShown(s, tip, "topic"); }));
     clickBadge(s, tip, "topic", ImGuiMouseButton_Right);
     GG_REQUIRE(s.waitUntil([&] { return s.itemExists("//$FOCUSED/Rename..."); }));
-    GG_CHECK(!s.itemExists("//$FOCUSED/Delete on remote..."));
+    GG_CHECK(!s.itemExists("//$FOCUSED/Delete remote..."));
     ctx->KeyPress(ImGuiKey_Escape);
     waitOutDoubleClick(s);
     GG_CHECK(!onBranch(s, "topic"));
