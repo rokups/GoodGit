@@ -106,6 +106,7 @@ App::App(Platform& platform, AppOptions options)
     handler.WriteAllFn = iniWriteAll;
     ImGui::AddSettingsHandler(&handler);
     m_settings.registerIniHandler();
+    ggui::treeRegisterIniHandler();
 
     theme().loadFonts();
     applyTheme();

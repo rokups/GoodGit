@@ -5,6 +5,7 @@
 #include "panels/HistoryPanel.hpp"
 #include "shell/Session.hpp"
 #include "shell/Theme.hpp"
+#include "shell/Widgets.hpp"
 #include "util/Env.hpp"
 
 #include <imgui_internal.h>
@@ -665,6 +666,7 @@ std::vector<Scenario::DrawnGlyph> Scenario::glyphsOf(const char* windowRef)
 
 void Scenario::forgetPanelState(const char* name)
 {
+    ggui::treeForgetSavedOpen();
     for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
         if (w->RootWindow && std::string(w->RootWindow->Name) == name)
             w->StateStorage.Clear();

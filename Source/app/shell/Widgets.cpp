@@ -18,6 +18,7 @@
 #include <span>
 #include <utility>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace ggui {
@@ -752,12 +753,62 @@ struct TreeState {
     int depth = 0;
     int nextOpen = -1;
     bool toggled = false;
+    // Open state of nodes that the user changed away from the default (ID -> open). It is saved in the ini.
+    std::unordered_map<ImGuiID, bool> saved;
 };
 
 TreeState& treeState()
 {
     static TreeState state;
     return state;
+}
+
+// The open state of a node: ImGui storage first, then the state from the ini, then the default.
+bool treeStoredOpen(ImGuiID id, bool defaultOpen)
+{
+    ImGuiStorage* storage = ImGui::GetStateStorage();
+    int value = storage->GetInt(id, -1);
+    if (value < 0) {
+        const auto& saved = treeState().saved;
+        const auto it = saved.find(id);
+        value = it != saved.end() ? it->second : defaultOpen;
+        storage->SetInt(id, value);
+    }
+    return value != 0;
+}
+
+// A click or a key changed the node: keep the state for the next run when it is not the default.
+void treeSaveOpen(ImGuiID id, bool open, bool defaultOpen)
+{
+    auto& saved = treeState().saved;
+    if (open == defaultOpen)
+        saved.erase(id);
+    else
+        saved[id] = open;
+    ImGui::MarkIniSettingsDirty();
+}
+
+void* treeIniOpen(ImGuiContext*, ImGuiSettingsHandler*, const char*) { return &treeState(); }
+
+void treeIniLine(ImGuiContext*, ImGuiSettingsHandler*, void*, const char* line)
+{
+    unsigned id = 0;
+    int open = 0;
+    if (std::sscanf(line, "%x=%d", &id, &open) == 2)
+        treeState().saved[id] = open != 0;
+}
+
+void treeIniWrite(ImGuiContext*, ImGuiSettingsHandler* handler, ImGuiTextBuffer* buf)
+{
+    const auto& saved = treeState().saved;
+    if (saved.empty())
+        return;
+    std::vector<std::pair<ImGuiID, bool>> sorted(saved.begin(), saved.end());
+    std::sort(sorted.begin(), sorted.end());
+    buf->appendf("[%s][Open]\n", handler->TypeName);
+    for (const auto& [id, open] : sorted)
+        buf->appendf("%08X=%d\n", id, open ? 1 : 0);
+    buf->append("\n");
 }
 
 // Return the level slot of a depth, or null when the depth is outside the table. Deeper nodes draw no lines.
@@ -900,7 +951,7 @@ bool treeNode(const char* label, bool has_children, TreeFlags flags)
     const bool added = ImGui::ItemAdd(bb, id);
 
     ImGuiStorage* storage = ImGui::GetStateStorage();
-    bool open = storage->GetInt(id, (flags & TreeDefaultOpen) ? 1 : 0) != 0;
+    bool open = treeStoredOpen(id, (flags & TreeDefaultOpen) != 0);
     if (forced >= 0) {
         open = forced != 0;
         storage->SetInt(id, forced);
@@ -934,6 +985,7 @@ bool treeNode(const char* label, bool has_children, TreeFlags flags)
         if (toggle) {
             open = !open;
             storage->SetInt(id, open ? 1 : 0);
+            treeSaveOpen(id, open, (flags & TreeDefaultOpen) != 0);
             s.toggled = true;
         }
         // The highlight starts at the label, so it does not cover the marker, the branch or the trunk.
@@ -1024,7 +1076,7 @@ bool treeLeafMarker()
     const ImRect bb(ImVec2(pos.x - step, pos.y), ImVec2(pos.x - std::ceil(ImGui::GetStyle().ItemSpacing.x * 0.5f), pos.y + height));
     const ImGuiID id = window->GetID("###expand");
     ImGuiStorage* storage = ImGui::GetStateStorage();
-    bool open = storage->GetInt(id, 0) != 0;
+    bool open = treeStoredOpen(id, false);
     const bool markerAdded = ImGui::ItemAdd(bb, id);
     {
         [[maybe_unused]] ImGuiContext& g = *ImGui::GetCurrentContext();
@@ -1038,6 +1090,7 @@ bool treeLeafMarker()
         if (ImGui::ButtonBehavior(bb, id, &hovered, &held, ImGuiButtonFlags_PressedOnClick)) {
             open = !open;
             storage->SetInt(id, open ? 1 : 0);
+            treeSaveOpen(id, open, false);
         }
         treeMarker(level.trunkX, midY, open);
         treeMarkerHandCursor(bb);
@@ -1052,8 +1105,23 @@ bool treeLeafMarker()
 void treeLeafSetOpen(bool open)
 {
     TreeState& s = treeState();
-    if (const TreeLevel* level = s.depth > 0 ? levelAt(s.depth - 1) : nullptr)
+    if (const TreeLevel* level = s.depth > 0 ? levelAt(s.depth - 1) : nullptr) {
         ImGui::GetStateStorage()->SetInt(level->markerId, open ? 1 : 0);
+        treeSaveOpen(level->markerId, open, false);
+    }
+}
+
+void treeForgetSavedOpen() { treeState().saved.clear(); }
+
+void treeRegisterIniHandler()
+{
+    ImGuiSettingsHandler handler;
+    handler.TypeName = "GGUITree";
+    handler.TypeHash = ImHashStr("GGUITree");
+    handler.ReadOpenFn = treeIniOpen;
+    handler.ReadLineFn = treeIniLine;
+    handler.WriteAllFn = treeIniWrite;
+    ImGui::AddSettingsHandler(&handler);
 }
 
 } // namespace ggui

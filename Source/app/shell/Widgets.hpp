@@ -144,6 +144,10 @@ enum : TreeFlags {
     TreeAllowOverlap = 4,    // other items (hover buttons) can overlap the row
     TreeToggleOnMarker = 8,  // a mouse click toggles the node on the marker only (the label is for selection)
 };
+// Save the open state that the user sets on nodes in the imgui ini, and restore it at the next start.
+void treeRegisterIniHandler();
+// Drops the saved open states (a test starts from the default states).
+void treeForgetSavedOpen();
 // The x distance from the start of a row to its label (and the indent step of a depth).
 float treeLabelOffset();
 // The room that a highlight keeps left of a label. True while a tree level is open.
