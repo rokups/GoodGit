@@ -570,10 +570,10 @@ void showAbandonBranchDialog(Session& session, const core::Oid& commit)
     f.title = "Discard commit and descendants";
     f.message = "Discard this commit and all its descendants.";
     f.add(commitInfo(session, "Discard from", commit));
-    Field del{Field::Check, "delete_branches", "Delete the branches that only point into it"};
+    Field del{Field::Check, "delete_branches", "Forget the local branches that only point into it"};
     del.checked = true;
     f.add(del);
-    f.add(Field{Field::Check, "delete_remote", "Also delete them on their remote"});
+    f.add(Field{Field::Check, "delete_remote", "Also delete remote"});
     Session* s = &session;
     f.buttons.push_back({"Discard", [s, commit](Form& form) {
                              const bool deleteBranches = form.checked("delete_branches");

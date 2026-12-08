@@ -437,7 +437,7 @@ GG_TEST("network", "a tag only on the remote is not in the Tags panel until Fetc
     GG_CHECK(s.waitUntil([&] { return s.itemExists(row.c_str()); }));
 }
 
-GG_TEST("network", "forget: dialog lists the fetched branches and tags; Forget removes the ticked ones; Undo restores them")
+GG_TEST("network", "forget local: dialog lists the fetched branches and tags; Forget local removes the ticked ones; Undo restores them")
 {
     const fs::path repo = s.fixture(Recipe::WithRemote);
     const fs::path second = s.path("second.git");
@@ -453,21 +453,21 @@ GG_TEST("network", "forget: dialog lists the fetched branches and tags; Forget r
     GG_REQUIRE(s.openRepository(repo));
     auto hasRef = [&](const std::string& ref) { return s.gitMayFail(repo, {"rev-parse", "-q", "--verify", ref}).ok(); };
 
-    popupItem(s, "//###Toolbar/###tb_fetch_menu", "Forget...");
-    GG_REQUIRE(s.dialogOpen("Forget"));
-    ctx->ItemClick("//Forget/Remote##remote");
+    popupItem(s, "//###Toolbar/###tb_fetch_menu", "Forget local...");
+    GG_REQUIRE(s.dialogOpen("Forget local"));
+    ctx->ItemClick("//Forget local/Remote##remote");
     ctx->ItemClick("//$FOCUSED/second");
-    const std::string branchRow = "//Forget/**/only-second##branches_only-second";
-    const std::string tagRow = "//Forget/**/t-second##tags_t-second";
+    const std::string branchRow = "//Forget local/**/only-second##branches_only-second";
+    const std::string tagRow = "//Forget local/**/t-second##tags_t-second";
     GG_CHECK(s.waitUntil([&] { return s.itemExists(branchRow.c_str()); }));
     GG_CHECK(s.waitUntil([&] { return s.itemExists(tagRow.c_str()); })); // the tags need ls-remote
     s.settle();
-    GG_CHECK(!s.itemExists("//Forget/**/t-local##tags_t-local"));
-    GG_CHECK(!s.itemExists("//Forget/**/main##branches_main"));
-    GG_CHECK(disabled(s, "//Forget/Forget"));
+    GG_CHECK(!s.itemExists("//Forget local/**/t-local##tags_t-local"));
+    GG_CHECK(!s.itemExists("//Forget local/**/main##branches_main"));
+    GG_CHECK(disabled(s, "//Forget local/Forget local"));
     ctx->ItemCheck(branchRow.c_str());
     ctx->ItemCheck(tagRow.c_str());
-    s.dialogButton("Forget", "Forget");
+    s.dialogButton("Forget local", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !hasRef("refs/remotes/second/only-second") && !hasRef("refs/tags/t-second"); }));
     s.settle();
     GG_CHECK(hasRef("refs/tags/t-local"));

@@ -382,7 +382,7 @@ void groupVisibilityButton(HistoryPanel& history, const std::vector<std::string>
     ImGui::PopID();
 }
 
-// The Delete submenu of tags: Local, and On <remote> for each remote that has some of them.
+// The tag items: Forget local, and Delete remote on <remote> for each remote that has some of them.
 // `names` are the tags in the order of the rows, once each.
 // The caller adds the separator before the submenu.
 void tagsDeleteMenu(Session& session, const core::Snapshot& snap, const std::vector<std::string>& names)
@@ -395,11 +395,8 @@ void tagsDeleteMenu(Session& session, const core::Snapshot& snap, const std::vec
         if (snapTags.count(n))
             localNames.push_back(n);
     const bool free = session.actions().busy().empty();
-    if (!beginMenu(ICON_MS_DELETE, "Delete", free))
-        return;
-    if (menuItem(ICON_MS_DELETE, "Local", nullptr, false, !localNames.empty()))
+    if (menuItem(ICON_MS_DELETE, "Forget local", nullptr, false, free && !localNames.empty()))
         session.showDeleteTagsDialog(localNames, "");
-    ImGui::Separator();
     const auto& remoteTags = session.remoteTags();
     for (const auto& r : snap.remotes) {
         // The tags that the remote has. A remote that is not read yet (or failed) may have any of them.
@@ -411,11 +408,10 @@ void tagsDeleteMenu(Session& session, const core::Snapshot& snap, const std::vec
                 onRemote.push_back(n);
         if (onRemote.empty())
             continue;
-        const std::string label = "On " + r.name + (it == remoteTags.end() ? " (checking...)" : known ? "" : " (not checked)");
-        if (menuItem(ICON_MS_DELETE, label.c_str()))
+        const std::string label = "Delete remote on " + r.name + (it == remoteTags.end() ? " (checking...)" : known ? "" : " (not checked)");
+        if (menuItem(ICON_MS_DELETE, label.c_str(), nullptr, false, free))
             session.showDeleteTagsDialog(onRemote, r.name);
     }
-    ImGui::EndMenu();
 }
 
 // The branches below a group row that its Delete menu acts on.
@@ -439,21 +435,18 @@ void groupMenu(const char* strId, const std::function<GroupDelete()>& makeDel)
         tagsDeleteMenu(*del.session, *del.snapshot, del.names);
     } else if (del.session && !del.names.empty() && del.remote) {
         const bool free = del.session->actions().busy().empty();
-        if (menuItem(ICON_MS_DELETE, "Delete on remote...", nullptr, false, free))
+        if (menuItem(ICON_MS_DELETE, "Delete remote...", nullptr, false, free))
             del.session->showDeleteRemoteBranchesDialog(del.names);
-        if (menuItem(ICON_MS_DELETE_SWEEP, "Forget...", nullptr, false, free))
+        if (menuItem(ICON_MS_DELETE_SWEEP, "Forget local...", nullptr, false, free))
             del.session->showForgetRefsDialog(del.names);
     } else if (del.session && !del.names.empty()) {
         const bool free = del.session->actions().busy().empty();
-        if (beginMenu(ICON_MS_DELETE, "Delete", free)) {
-            if (menuItem(ICON_MS_DELETE, "Local", nullptr, false, free))
-                del.session->showDeleteBranchesDialog(del.names, 0);
-            if (menuItem(ICON_MS_DELETE, "On its remote", nullptr, false, !del.upstreamNames.empty()))
-                del.session->showDeleteBranchesDialog(del.upstreamNames, 1);
-            if (menuItem(ICON_MS_DELETE, "Local and all remotes", nullptr, false, free))
-                del.session->showDeleteBranchesDialog(del.names, 2);
-            ImGui::EndMenu();
-        }
+        if (menuItem(ICON_MS_DELETE, "Forget local", nullptr, false, free))
+            del.session->showDeleteBranchesDialog(del.names, 0);
+        if (menuItem(ICON_MS_DELETE, "Delete remote", nullptr, false, free && !del.upstreamNames.empty()))
+            del.session->showDeleteBranchesDialog(del.upstreamNames, 1);
+        if (menuItem(ICON_MS_DELETE, "Forget local and delete remote", nullptr, false, free))
+            del.session->showDeleteBranchesDialog(del.names, 2);
     }
     ImGui::EndPopup();
 }
@@ -608,7 +601,7 @@ void remoteMenuItems(Session& session, const core::RemoteInfo& r)
         actions.fetch(r.name, true, false);
     if (menuItem(ICON_MS_DOWNLOAD, "Fetch more...", nullptr, false, free))
         session.showFetchMoreDialog(r.name);
-    if (menuItem(ICON_MS_DELETE_SWEEP, "Forget...", nullptr, false, free))
+    if (menuItem(ICON_MS_DELETE_SWEEP, "Forget local...", nullptr, false, free))
         session.showForgetDialog(r.name);
     if (menuItem(ICON_MS_ARROW_DOWNWARD, "Pull", nullptr, false, remotePullable(*snap, r, free)))
         actions.pull(PullMode::Config);
@@ -617,12 +610,12 @@ void remoteMenuItems(Session& session, const core::RemoteInfo& r)
         actions.setPruneOnFetch(r.name, prune);
     if (menuItem(ICON_MS_EDIT, "Edit URL...", nullptr, false, free))
         session.showEditRemoteDialog(r.name);
-    if (menuItem(ICON_MS_DELETE, "Delete", nullptr, false, free)) {
+    if (menuItem(ICON_MS_DELETE, "Remove remote", nullptr, false, free)) {
         Form f;
-        f.title = "Delete remote";
-        f.message = "Delete the remote '" + r.name + "' and its remote-tracking branches?";
+        f.title = "Remove remote";
+        f.message = "Remove the remote '" + r.name + "' and its remote-tracking branches?";
         const std::string name = r.name;
-        f.buttons.push_back({"Delete", [&actions, name](Form&) { actions.removeRemote(name); }});
+        f.buttons.push_back({"Remove remote",[&actions, name](Form&) { actions.removeRemote(name); }});
         f.buttons.back().danger = true;
         f.buttons.push_back({"Cancel", {}});
         session.app().dialogs().open(std::move(f));
@@ -691,9 +684,9 @@ void remoteRefMenuItems(Session& session, const core::Snapshot& snap, const core
         local && menuItem(ICON_MS_LINK, "Set as upstream", nullptr, false, free && local->upstream != r.name))
         actions.setUpstream(local->name, r.name);
     ImGui::Separator();
-    if (menuItem(ICON_MS_DELETE, "Delete on remote...", nullptr, false, free))
+    if (menuItem(ICON_MS_DELETE, "Delete remote...", nullptr, false, free))
         session.showDeleteRemoteBranchDialog(r.name);
-    if (options.forget && menuItem(ICON_MS_DELETE_SWEEP, "Forget...", nullptr, false, free))
+    if (options.forget && menuItem(ICON_MS_DELETE_SWEEP, "Forget local...",nullptr, false, free))
         session.showForgetRefsDialog({r.name});
 }
 
@@ -870,15 +863,12 @@ void branchMenuItems(Session& session, const core::Snapshot& snap, const core::B
     ImGui::Separator();
     if (menuItem(ICON_MS_DRIVE_FILE_RENAME_OUTLINE, "Rename...", nullptr, false, free))
         session.showRenameBranchDialog(b.name);
-    if (beginMenu(ICON_MS_DELETE, "Delete", free)) {
-        if (menuItem(ICON_MS_DELETE, "Local", nullptr, false, !b.isHead))
-            session.showDeleteBranchDialog(b.name, 0);
-        if (menuItem(ICON_MS_DELETE, "On its remote", nullptr, false, !b.upstream.empty()))
-            session.showDeleteBranchDialog(b.name, 1);
-        if (menuItem(ICON_MS_DELETE, "Local and all remotes", nullptr, false, !b.isHead))
-            session.showDeleteBranchDialog(b.name, 2);
-        ImGui::EndMenu();
-    }
+    if (menuItem(ICON_MS_DELETE, "Forget local", nullptr, false, free && !b.isHead))
+        session.showDeleteBranchDialog(b.name, 0);
+    if (menuItem(ICON_MS_DELETE, "Delete remote", nullptr, false, free && !b.upstream.empty()))
+        session.showDeleteBranchDialog(b.name, 1);
+    if (menuItem(ICON_MS_DELETE, "Forget local and delete remote", nullptr, false, free && !b.isHead))
+        session.showDeleteBranchDialog(b.name, 2);
     ImGui::Separator();
     if (menuItem(ICON_MS_LINK, "Set upstream...", nullptr, false, free))
         session.showSetUpstreamDialog(b.name);
@@ -927,15 +917,12 @@ void BranchesPanel::branchMenu(const core::BranchInfo& b, const std::vector<std:
         const bool free = m_session.actions().busy().empty();
         visibilityMenuItem(m_session.history(), selectedRefs, refsState(m_session.history(), selectedRefs).all);
         ImGui::Separator();
-        if (beginMenu(ICON_MS_DELETE, "Delete", free)) {
-            if (menuItem(ICON_MS_DELETE, "Local", nullptr, false, free))
-                m_session.showDeleteBranchesDialog(names, 0);
-            if (menuItem(ICON_MS_DELETE, "On its remote", nullptr, false, !upstreamNames.empty()))
-                m_session.showDeleteBranchesDialog(upstreamNames, 1);
-            if (menuItem(ICON_MS_DELETE, "Local and all remotes", nullptr, false, free))
-                m_session.showDeleteBranchesDialog(names, 2);
-            ImGui::EndMenu();
-        }
+        if (menuItem(ICON_MS_DELETE, "Forget local", nullptr, false, free))
+            m_session.showDeleteBranchesDialog(names, 0);
+        if (menuItem(ICON_MS_DELETE, "Delete remote", nullptr, false, free && !upstreamNames.empty()))
+            m_session.showDeleteBranchesDialog(upstreamNames, 1);
+        if (menuItem(ICON_MS_DELETE, "Forget local and delete remote", nullptr, false, free))
+            m_session.showDeleteBranchesDialog(names, 2);
         ImGui::EndPopup();
         return;
     }
@@ -967,9 +954,9 @@ void BranchesPanel::remoteBranchMenu(const core::RemoteBranchInfo& r)
         const bool free = m_session.actions().busy().empty();
         visibilityMenuItem(m_session.history(), selectedRefs, refsState(m_session.history(), selectedRefs).all);
         ImGui::Separator();
-        if (menuItem(ICON_MS_DELETE, "Delete on remote...", nullptr, false, free))
+        if (menuItem(ICON_MS_DELETE, "Delete remote...", nullptr, false, free))
             m_session.showDeleteRemoteBranchesDialog(names);
-        if (menuItem(ICON_MS_DELETE_SWEEP, "Forget...", nullptr, false, free))
+        if (menuItem(ICON_MS_DELETE_SWEEP, "Forget local...", nullptr, false, free))
             m_session.showForgetRefsDialog(names);
         ImGui::EndPopup();
         return;
@@ -1336,7 +1323,7 @@ void BranchesPanel::draw(bool* open)
 
 // ---- Tags ---------------------------------------------------------------------------------------
 
-// Delete in a tag's menu: one item for a tag only here; a submenu (Local, then each remote that has it)
+// Delete items in a tag's menu: Forget local, then Delete remote on each remote that has it
 // when a remote has it too. A remote whose tags are still being read or could not be read is offered
 // with a note (the tag may be there).
 static void tagDeleteItems(Session& session, const core::Snapshot& snap, const std::string& name)
@@ -1359,20 +1346,11 @@ static void tagDeleteItems(Session& session, const core::Snapshot& snap, const s
             names.push_back(r.name);
         }
     }
-    if (remotes.empty()) {
-        if (menuItem(ICON_MS_DELETE, "Delete", nullptr, false, free))
-            session.showDeleteTagsDialog({name}, "");
-        return;
-    }
-    if (!beginMenu(ICON_MS_DELETE, "Delete", free))
-        return;
-    if (menuItem(ICON_MS_DELETE, "Local"))
+    if (menuItem(ICON_MS_DELETE, "Forget local", nullptr, false, free))
         session.showDeleteTagsDialog({name}, "");
-    ImGui::Separator();
     for (size_t i = 0; i < remotes.size(); ++i)
-        if (menuItem(ICON_MS_DELETE, remotes[i].c_str()))
+        if (menuItem(ICON_MS_DELETE, ("Delete remote on " + remotes[i]).c_str(), nullptr, false, free))
             session.showDeleteTagsDialog({name}, names[i]);
-    ImGui::EndMenu();
 }
 
 // The menu of a selection of two or more tag rows (the clicked row is in it): show or hide the tags in History,

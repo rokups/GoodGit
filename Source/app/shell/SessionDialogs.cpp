@@ -432,11 +432,11 @@ void Session::showForgetDialog(const std::string& remoteName)
 {
     const auto remotes = remoteNames(m_snapshot);
     if (remotes.empty()) {
-        m_app.notify(App::Notice::Warning, "Forget", "This repository has no remotes. Add one in the Remotes panel.");
+        m_app.notify(App::Notice::Warning, "Forget local", "This repository has no remotes. Add one in the Remotes panel.");
         return;
     }
     Form f;
-    f.title = "Forget";
+    f.title = "Forget local";
     Field remote{Field::Combo, "remote", "Remote"};
     remote.options = remotes;
     auto pick = std::find(remotes.begin(), remotes.end(), remoteName);
@@ -508,7 +508,7 @@ void Session::showForgetDialog(const std::string& remoteName)
             }
         }
     };
-    f.buttons.push_back({"Forget",
+    f.buttons.push_back({"Forget local",
         [this, remotes](Form& form) {
             m_actions->forgetRefs(remotes[static_cast<size_t>(form.choice("remote"))], form.checkedOptions("branches"),
                 form.checkedOptions("tags"));
@@ -770,9 +770,11 @@ void Session::showDeleteBranchDialog(const std::string& branch, int mode)
 {
     const std::vector<std::string> remotes = remotesHolding(*m_snapshot, branch, mode);
     Form f;
-    f.title = "Delete branch";
-    std::string where = mode == 0 ? "the local branch" : mode == 1 ? "the branch on its remote" : "the local branch and every remote branch";
-    f.message = "Delete " + where + " '" + branch + "'?";
+    const std::string verb = mode == 0 ? "Forget local" : mode == 1 ? "Delete remote" : "Forget local and delete remote";
+    f.title = verb + " branch";
+    f.message = mode == 0 ? "Forget the local branch '" + branch + "'? The remote keeps its branch."
+        : mode == 1       ? "Delete the branch '" + branch + "' on its remote? The local branch stays."
+                          : "Forget the local branch '" + branch + "' and delete every remote branch with the same name?";
     if (mode > 0 && remotes.empty())
         f.message += "\n\nNo remote branch with that name was found.";
     // The commit that goes away: the local branch's tip, or (remote only) its upstream's.
@@ -797,14 +799,14 @@ void Session::showDeleteBranchDialog(const std::string& branch, int mode)
         warning.id = "unmerged_warning";
         warning.live = [this, request, branch, shown] {
             return branchMerged(request) == MergedState::NotMerged
-                ? "The branch '" + branch + "' is not merged into " + shown + ". The delete operation can lose its commits."
+                ? "The branch '" + branch + "' is not merged into " + shown + ". The operation can lose its commits."
                 : std::string();
         };
         f.add(std::move(warning));
     }
     // Not merged: `git branch -d` would refuse, so the action uses -D; the warning above says so. When
     // git could not tell, it decides (-d) and reports its own error.
-    FormButton del{"Delete", [this, branch, remotes, mode, request](Form&) {
+    FormButton del{verb, [this, branch, remotes, mode, request](Form&) {
                        m_actions->deleteBranch(branch, mode != 1 && branchMerged(request) == MergedState::NotMerged, remotes, mode != 1);
                    }};
     del.danger = true;
@@ -832,12 +834,13 @@ void Session::showDeleteBranchesDialog(std::vector<std::string> branches, int mo
     // The remotes that hold a branch of this name, as the single dialog finds them.
     auto remotesOf = [this, mode](const std::string& branch) { return remotesHolding(*m_snapshot, branch, mode); };
     Form f;
-    f.title = "Delete branches";
+    const std::string verb = mode == 0 ? "Forget local" : mode == 1 ? "Delete remote" : "Forget local and delete remote";
+    f.title = verb + " branches";
     const std::string count = std::to_string(branches.size());
     const std::string noun = branches.size() == 1 ? " branch" : " branches";
-    f.message = mode == 0 ? "Delete " + count + " local" + noun + "?"
-        : mode == 1       ? "Delete " + count + noun + " on their remotes?"
-                          : "Delete " + count + noun + " and every remote branch with the same name?";
+    f.message = mode == 0 ? "Forget " + count + " local" + noun + "? The remotes keep their branches."
+        : mode == 1       ? "Delete " + count + noun + " on their remotes? The local branches stay."
+                          : "Forget " + count + " local" + noun + " and delete every remote branch with the same name?";
     if (!skipped.empty())
         f.add(Field{Field::Info, "head_note", "", "The current branch '" + skipped + "' is not in the list."});
     Field list{Field::CheckList, "branches", "Branches"};
@@ -872,7 +875,7 @@ void Session::showDeleteBranchesDialog(std::vector<std::string> branches, int mo
         // Each branch has its own target: name it when all are the same.
         const std::string target = targets.size() == 1 ? *targets.begin() : "their upstream or HEAD";
         *warningText = names.empty() ? std::string()
-                                     : "Not merged into " + target + ": " + names + ". The delete operation can lose their commits.";
+                                     : "Not merged into " + target + ": " + names + ". The operation can lose their commits.";
     };
     if (mode != 1) {
         Field warning;
@@ -882,7 +885,7 @@ void Session::showDeleteBranchesDialog(std::vector<std::string> branches, int mo
         f.add(std::move(warning));
     }
     // Not merged: `git branch -d` would refuse, so the action uses -D; the warning says so.
-    FormButton del{"Delete", [this, mode, requests, remotesOf](Form& form) {
+    FormButton del{verb, [this, mode, requests, remotesOf](Form& form) {
                        std::vector<BranchDelete> items;
                        for (const auto& branch : form.checkedOptions("branches")) {
                            const auto it = requests->find(branch);
@@ -921,10 +924,10 @@ void Session::showDeleteRemoteBranchDialog(const std::string& remoteBranch)
         return;
     const std::string branch = remoteBranch.substr(remote.size() + 1);
     Form f;
-    f.title = "Delete branch";
+    f.title = "Delete remote branch";
     f.message = "Delete the branch '" + branch + "' on the remote '" + remote + "'?";
     f.add(commitInfo(*this, "Remote branch", remoteBranch));
-    FormButton del{"Delete", [this, branch, remote](Form&) { m_actions->deleteBranch(branch, false, {remote}, false); }};
+    FormButton del{"Delete remote",[this, branch, remote](Form&) { m_actions->deleteBranch(branch, false, {remote}, false); }};
     del.danger = true;
     f.buttons.push_back(std::move(del));
     f.buttons.push_back({"Cancel", {}});
@@ -952,10 +955,10 @@ void Session::showDeleteRemoteBranchesDialog(std::vector<std::string> remoteBran
     if (names.empty())
         return;
     Form f;
-    f.title = "Delete branches";
+    f.title = "Delete remote branches";
     f.message = "Delete these branches on their remotes?";
     f.add(checkedList("branches", "Branches", names));
-    FormButton del{"Delete", [this, remoteOf](Form& form) {
+    FormButton del{"Delete remote",[this, remoteOf](Form& form) {
                        std::vector<BranchDelete> items;
                        for (const auto& name : form.checkedOptions("branches")) {
                            const std::string& remote = remoteOf.at(name);
@@ -975,10 +978,10 @@ void Session::showForgetRefsDialog(std::vector<std::string> remoteBranches)
     if (remoteBranches.empty())
         return;
     Form f;
-    f.title = "Forget";
-    f.message = "Remove these remote-tracking branches from this repository? The remote keeps them. Fetch more... brings them back.";
+    f.title = "Forget local";
+    f.message = "Forget these remote-tracking branches in this repository? The remote keeps them. Fetch more... brings them back.";
     f.add(checkedList("branches", "Branches", remoteBranches));
-    FormButton forget{"Forget", [this](Form& form) {
+    FormButton forget{"Forget local",[this](Form& form) {
                           std::vector<std::string> refs;
                           for (const auto& name : form.checkedOptions("branches"))
                               refs.push_back("refs/remotes/" + name);
@@ -996,10 +999,11 @@ void Session::showDeleteTagsDialog(std::vector<std::string> tags, const std::str
     if (tags.empty())
         return;
     Form f;
-    f.title = "Delete tags";
-    f.message = remote.empty() ? "Delete these tags?" : "Delete these tags on '" + remote + "'?";
+    f.title = remote.empty() ? "Forget local tags" : "Delete remote tags";
+    f.message = remote.empty() ? "Forget these tags in this repository? The remotes keep them."
+                               : "Delete these tags on '" + remote + "'? The local tags stay.";
     f.add(checkedList("tags", "Tags", tags));
-    FormButton del{"Delete", [this, remote](Form& form) {
+    FormButton del{remote.empty() ? "Forget local" : "Delete remote",[this, remote](Form& form) {
                        if (remote.empty())
                            m_actions->deleteTags(form.checkedOptions("tags"));
                        else

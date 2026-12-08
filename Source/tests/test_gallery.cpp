@@ -200,8 +200,8 @@ GG_MANUAL_TEST("gallery", "dialogs")
     s.showPanel("Tags");
     dialog("Create tag", "dialog-create-tag", [&] { ctx->ItemClick("//Tags/###create_tag"); });
     s.showPanel("Branches");
-    dialog("Delete branch", "dialog-delete-branch", [&] {
-        s.contextMenu("//Branches/branch_old-topic/###branch_old-topic", "Delete/Local");
+    dialog("Forget local branch", "dialog-delete-branch", [&] {
+        s.contextMenu("//Branches/branch_old-topic/###branch_old-topic", "Forget local");
     });
     s.showPanel("Worktrees");
     dialog("Add worktree", "dialog-add-worktree", [&] { ctx->ItemClick("//Worktrees/###add_worktree"); });

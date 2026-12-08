@@ -104,13 +104,13 @@ GG_TEST("refs", "delete two selected branches from the row menu")
     ctx->ItemClick(branchRow("b").c_str());
     ctx->KeyUp(ImGuiMod_Ctrl);
     GG_REQUIRE(s.session()->branches().selection().names.size() == 2);
-    s.contextMenu(branchRow("b").c_str(), "Delete/Local");
-    GG_REQUIRE(s.dialogOpen("Delete branches"));
+    s.contextMenu(branchRow("b").c_str(), "Forget local");
+    GG_REQUIRE(s.dialogOpen("Forget local branches"));
     GG_CHECK(s.waitUntil([&] {
         const ggui::Form* form = s.app.dialogs().current();
         return form && form->buttons[0].enabled(*form);
     }, 5.0f));
-    s.dialogButton("Delete branches", "Delete");
+    s.dialogButton("Forget local branches", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/heads/a") && !refExists(s, repo, "refs/heads/b"); }));
     s.settle();
     GG_CHECK(refExists(s, repo, "refs/heads/c"));
@@ -174,15 +174,15 @@ GG_TEST("refs", "the multi menu deletes on the remote only the selected branches
     GG_REQUIRE(s.waitUntil([&] { return s.itemExists(branchRow("d").c_str()); }));
     selectBranches(s, {"b", "c"});
     GG_REQUIRE(s.session()->branches().selection().names.size() == 2);
-    s.contextMenu(branchRow("c").c_str(), "Delete/On its remote");
-    GG_REQUIRE(s.dialogOpen("Delete branches"));
+    s.contextMenu(branchRow("c").c_str(), "Delete remote");
+    GG_REQUIRE(s.dialogOpen("Delete remote branches"));
     // Only the branch with an upstream is in the list.
     const ggui::Form* form = s.app.dialogs().current();
     GG_REQUIRE(form != nullptr);
-    GG_CHECK_STR_EQ(form->message, "Delete 1 branch on their remotes?");
+    GG_CHECK_STR_EQ(form->message, "Delete 1 branch on their remotes? The local branches stay.");
     const auto checked = form->checkedOptions("branches");
     GG_CHECK(checked.size() == 1 && checked.front() == "b");
-    s.dialogButton("Delete branches", "Delete");
+    s.dialogButton("Delete remote branches", "Delete remote");
     GG_CHECK(s.waitUntil([&] { return s.gitOut(origin(s, repo), {"branch", "--list", "b"}).empty(); }));
     s.settle();
     // The local branches stay.
@@ -196,7 +196,7 @@ static std::string refState(Scenario& s, const fs::path& repo)
     return s.gitOut(repo, {"for-each-ref", "--format=%(refname) %(objectname) %(upstream)"});
 }
 
-GG_TEST("refs", "the multi menu item On its remote is disabled when no selected branch has an upstream")
+GG_TEST("refs", "the multi menu item Delete remote is disabled when no selected branch has an upstream")
 {
     const fs::path repo = repoWithUpstreams(s);
     GG_REQUIRE(s.openRepository(repo));
@@ -209,7 +209,6 @@ GG_TEST("refs", "the multi menu item On its remote is disabled when no selected 
     };
     const auto openDelete = [&](const char* row) {
         ctx->ItemClick(row, ImGuiMouseButton_Right);
-        ctx->MenuAction(ImGuiTestAction_Open, "//$FOCUSED/Delete");
         ctx->Yield(2);
     };
     const auto closeMenus = [&] {
@@ -220,19 +219,19 @@ GG_TEST("refs", "the multi menu item On its remote is disabled when no selected 
     selectBranches(s, {"c", "d"});
     GG_REQUIRE(s.session()->branches().selection().names.size() == 2);
     openDelete(branchRow("d").c_str());
-    GG_CHECK(disabled("On its remote"));
-    GG_CHECK(!disabled("Local"));
-    GG_CHECK(!disabled("Local and all remotes"));
+    GG_CHECK(disabled("Delete remote"));
+    GG_CHECK(!disabled("Forget local"));
+    GG_CHECK(!disabled("Forget local and delete remote"));
     const std::string before = refState(s, repo);
-    GG_CHECK(s.clickDisabled("//$FOCUSED/On its remote"));
-    GG_CHECK(!s.dialogOpen("Delete branches", 0.5f));
+    GG_CHECK(s.clickDisabled("//$FOCUSED/Delete remote"));
+    GG_CHECK(!s.dialogOpen("Delete remote branches", 0.5f));
     GG_CHECK_STR_EQ(refState(s, repo), before);
     closeMenus();
     // One selected branch with an upstream enables the item.
     selectBranches(s, {"a", "d"});
     GG_REQUIRE(s.session()->branches().selection().names.size() == 2);
     openDelete(branchRow("d").c_str());
-    GG_CHECK(!disabled("On its remote"));
+    GG_CHECK(!disabled("Delete remote"));
     closeMenus();
 }
 
@@ -246,17 +245,17 @@ GG_TEST("refs", "the multi menu deletes the selected branches locally and on all
     GG_REQUIRE(s.waitUntil([&] { return s.itemExists(branchRow("d").c_str()); }));
     selectBranches(s, {"b", "c"});
     GG_REQUIRE(s.session()->branches().selection().names.size() == 2);
-    s.contextMenu(branchRow("c").c_str(), "Delete/Local and all remotes");
-    GG_REQUIRE(s.dialogOpen("Delete branches"));
+    s.contextMenu(branchRow("c").c_str(), "Forget local and delete remote");
+    GG_REQUIRE(s.dialogOpen("Forget local and delete remote branches"));
     const ggui::Form* form = s.app.dialogs().current();
     GG_REQUIRE(form != nullptr);
-    GG_CHECK_STR_EQ(form->message, "Delete 2 branches and every remote branch with the same name?");
+    GG_CHECK_STR_EQ(form->message, "Forget 2 local branches and delete every remote branch with the same name?");
     GG_CHECK(form->checkedOptions("branches").size() == 2);
     GG_CHECK(s.waitUntil([&] {
         const ggui::Form* f = s.app.dialogs().current();
         return f && f->buttons[0].enabled(*f);
     }, 5.0f));
-    s.dialogButton("Delete branches", "Delete");
+    s.dialogButton("Forget local and delete remote branches", "Forget local and delete remote");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/heads/b") && !refExists(s, repo, "refs/heads/c"); }));
     GG_CHECK(s.waitUntil([&] { return s.gitOut(origin(s, repo), {"branch", "--list", "b", "c"}).empty(); }));
     s.settle();
@@ -308,9 +307,9 @@ GG_TEST("refs", "create, check out, rename and delete branches")
     s.contextMenu(branchRow("main").c_str(), "Check out");
     GG_CHECK(s.waitUntil([&] { return symbolicHead(s, repo) == "main"; }));
     s.settle();
-    s.contextMenu(branchRow("feature-y").c_str(), "Delete/Local");
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
-    s.dialogButton("Delete branch", "Delete");
+    s.contextMenu(branchRow("feature-y").c_str(), "Forget local");
+    GG_REQUIRE(s.dialogOpen("Forget local branch"));
+    s.dialogButton("Forget local branch", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/heads/feature-y"); }));
     s.settle();
     // From History: create a branch at an older commit, then delete it from the Branches panel.
@@ -323,9 +322,9 @@ GG_TEST("refs", "create, check out, rename and delete branches")
     GG_CHECK(s.waitUntil([&] { return refExists(s, repo, "refs/heads/from-history"); }));
     s.settle();
     GG_CHECK_STR_EQ(s.revParse(repo, "from-history"), older);
-    s.contextMenu(branchRow("from-history").c_str(), "Delete/Local");
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
-    s.dialogButton("Delete branch", "Delete");
+    s.contextMenu(branchRow("from-history").c_str(), "Forget local");
+    GG_REQUIRE(s.dialogOpen("Forget local branch"));
+    s.dialogButton("Forget local branch", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/heads/from-history"); }));
     s.settle();
 }
@@ -506,13 +505,13 @@ GG_TEST("refs", "Create branch and Delete branch name their commits: the start c
     s.settle();
     GG_CHECK_STR_EQ(s.revParse(repo, "at-field"), s.revParse(repo, "HEAD~1"));
     // Delete branch: the branch's tip is named, and what a safe delete checks it against.
-    s.contextMenu(branchRow("at-field").c_str(), "Delete/Local");
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
+    s.contextMenu(branchRow("at-field").c_str(), "Forget local");
+    GG_REQUIRE(s.dialogOpen("Forget local branch"));
     GG_REQUIRE(form() && form()->fields.size() >= 2);
     GG_CHECK(form()->fields[0].text.find("Branch: at-field") == 0);
     GG_CHECK(form()->fields[0].text.find(subjectOf("at-field")) != std::string::npos);
     GG_CHECK(form()->fields[1].text.find("Merged into: HEAD") == 0);
-    s.dialogButton("Delete branch", "Cancel");
+    s.dialogButton("Forget local branch", "Cancel");
     s.settle();
 }
 
@@ -549,21 +548,21 @@ GG_TEST("refs", "Delete branch warns about an unmerged branch and deletes it any
     auto warning = [&] { return deleteWarning(s); };
     auto mergedShown = [&] { return mergedRowShown(s); };
     // Merged: the row names what it is merged into, and there is no warning.
-    s.contextMenu(branchRow("merged-one").c_str(), "Delete/Local");
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
+    s.contextMenu(branchRow("merged-one").c_str(), "Forget local");
+    GG_REQUIRE(s.dialogOpen("Forget local branch"));
     GG_CHECK(s.waitUntil([&] { return mergedShown(); }, 5.0f));
     GG_CHECK(warning().empty());
     GG_CHECK(!form()->field("force"));
-    s.dialogButton("Delete branch", "Cancel");
+    s.dialogButton("Forget local branch", "Cancel");
     s.settle();
     // Not merged: the warning shows, the row is gone, and Delete removes the branch.
-    s.contextMenu(branchRow("unmerged-one").c_str(), "Delete/Local");
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
+    s.contextMenu(branchRow("unmerged-one").c_str(), "Forget local");
+    GG_REQUIRE(s.dialogOpen("Forget local branch"));
     GG_CHECK(s.waitUntil([&] { return !warning().empty(); }, 5.0f));
     GG_CHECK(warning().find("'unmerged-one' is not merged into HEAD") != std::string::npos);
     GG_CHECK(!mergedShown());
     GG_CHECK(!form()->field("force"));
-    s.dialogButton("Delete branch", "Delete");
+    s.dialogButton("Forget local branch", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/heads/unmerged-one"); }));
     s.settle();
 }
@@ -575,17 +574,17 @@ GG_TEST("refs", "delete branches dialog deletes the checked branches in one undo
         s.git(repo, {"branch", name, "HEAD~1"});
     GG_REQUIRE(s.openRepository(repo));
     s.session()->showDeleteBranchesDialog({"a", "b", "c"}, 0);
-    GG_REQUIRE(s.dialogOpen("Delete branches"));
+    GG_REQUIRE(s.dialogOpen("Forget local branches"));
     // Delete waits for the merged check of every checked branch.
     GG_CHECK(s.waitUntil([&] {
         const ggui::Form* form = s.app.dialogs().current();
         return form && form->buttons[0].enabled(*form);
     }, 5.0f));
-    GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Delete 3 local branches?");
+    GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Forget 3 local branches? The remotes keep their branches.");
     GG_CHECK(deleteWarning(s).empty());
-    ctx->ItemUncheck("//Delete branches/**/c##branches_c");
+    ctx->ItemUncheck("//Forget local branches/**/c##branches_c");
     GG_CHECK(s.app.dialogs().current()->checkedOptions("branches").size() == 2);
-    s.dialogButton("Delete branches", "Delete");
+    s.dialogButton("Forget local branches", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/heads/a") && !refExists(s, repo, "refs/heads/b"); }));
     s.settle();
     GG_CHECK(refExists(s, repo, "refs/heads/c"));
@@ -601,7 +600,7 @@ GG_TEST("refs", "delete branches dialog leaves out the current branch")
     s.git(repo, {"branch", "a", "HEAD~1"});
     GG_REQUIRE(s.openRepository(repo));
     s.session()->showDeleteBranchesDialog({"main", "a"}, 0);
-    GG_REQUIRE(s.dialogOpen("Delete branches"));
+    GG_REQUIRE(s.dialogOpen("Forget local branches"));
     const ggui::Form* form = s.app.dialogs().current();
     const ggui::Field* list = form->field("branches");
     GG_REQUIRE(list != nullptr);
@@ -609,12 +608,12 @@ GG_TEST("refs", "delete branches dialog leaves out the current branch")
     const ggui::Field* note = form->field("head_note");
     GG_REQUIRE(note != nullptr);
     GG_CHECK_STR_EQ(note->text, "The current branch 'main' is not in the list.");
-    s.dialogButton("Delete branches", "Cancel");
+    s.dialogButton("Forget local branches", "Cancel");
     s.settle();
     // Only the current branch: no dialog.
     s.session()->showDeleteBranchesDialog({"main"}, 2);
     s.settle();
-    GG_CHECK(!s.dialogOpen("Delete branches"));
+    GG_CHECK(!s.dialogOpen("Forget local and delete remote branches"));
 }
 
 GG_TEST("refs", "delete branches dialog: an unmerged branch shows the warning and is deleted with force")
@@ -626,17 +625,17 @@ GG_TEST("refs", "delete branches dialog: an unmerged branch shows the warning an
     s.git(repo, {"switch", "-q", "main"});
     GG_REQUIRE(s.openRepository(repo));
     s.session()->showDeleteBranchesDialog({"merged-b", "unmerged-b"}, 0);
-    GG_REQUIRE(s.dialogOpen("Delete branches"));
+    GG_REQUIRE(s.dialogOpen("Forget local branches"));
     GG_CHECK(s.waitUntil([&] { return deleteWarning(s).find("unmerged-b") != std::string::npos; }, 5.0f));
     const std::string warning = deleteWarning(s);
     GG_CHECK(warning.find("Not merged into HEAD") != std::string::npos);
-    GG_CHECK_STR_EQ(warning, "Not merged into HEAD: unmerged-b. The delete operation can lose their commits.");
+    GG_CHECK_STR_EQ(warning, "Not merged into HEAD: unmerged-b. The operation can lose their commits.");
     // A branch that is not checked leaves the warning.
-    ctx->ItemUncheck("//Delete branches/**/unmerged-b##branches_unmerged-b");
+    ctx->ItemUncheck("//Forget local branches/**/unmerged-b##branches_unmerged-b");
     GG_CHECK(s.waitUntil([&] { return deleteWarning(s).empty(); }, 5.0f));
-    ctx->ItemCheck("//Delete branches/**/unmerged-b##branches_unmerged-b");
+    ctx->ItemCheck("//Forget local branches/**/unmerged-b##branches_unmerged-b");
     GG_CHECK(s.waitUntil([&] { return !deleteWarning(s).empty(); }, 5.0f));
-    s.dialogButton("Delete branches", "Delete");
+    s.dialogButton("Forget local branches", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/heads/unmerged-b") && !refExists(s, repo, "refs/heads/merged-b"); }));
     s.settle();
 }
@@ -650,12 +649,12 @@ GG_TEST("refs", "delete branches dialog: mode 2 deletes the local branches and t
     }
     GG_REQUIRE(s.openRepository(repo));
     s.session()->showDeleteBranchesDialog({"both1", "both2"}, 2);
-    GG_REQUIRE(s.dialogOpen("Delete branches"));
+    GG_REQUIRE(s.dialogOpen("Forget local and delete remote branches"));
     GG_CHECK(s.waitUntil([&] {
         const ggui::Form* form = s.app.dialogs().current();
         return form && form->buttons[0].enabled(*form);
     }, 5.0f));
-    s.dialogButton("Delete branches", "Delete");
+    s.dialogButton("Forget local and delete remote branches", "Forget local and delete remote");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/heads/both1") && !refExists(s, repo, "refs/heads/both2"); }));
     GG_CHECK(s.waitUntil([&] { return s.gitOut(origin(s, repo), {"branch", "--list", "both*"}).empty(); }));
     s.settle();
@@ -673,11 +672,11 @@ GG_TEST("refs", "delete remote branches dialog deletes the checked branches on t
     s.git(repo, {"fetch", "-q", "origin"});
     GG_REQUIRE(s.openRepository(repo));
     s.session()->showDeleteRemoteBranchesDialog({"origin/r1", "origin/r2", "origin/r3"});
-    GG_REQUIRE(s.dialogOpen("Delete branches"));
+    GG_REQUIRE(s.dialogOpen("Delete remote branches"));
     GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Delete these branches on their remotes?");
     GG_CHECK(s.app.dialogs().current()->checkedOptions("branches").size() == 3);
-    ctx->ItemUncheck((s.child("//Delete branches", "##branches_list") + "/origin\\/r3##branches_origin\\/r3").c_str());
-    s.dialogButton("Delete branches", "Delete");
+    ctx->ItemUncheck((s.child("//Delete remote branches", "##branches_list") + "/origin\\/r3##branches_origin\\/r3").c_str());
+    s.dialogButton("Delete remote branches", "Delete remote");
     GG_CHECK(s.waitUntil([&] { return s.gitOut(origin(s, repo), {"ls-remote", "--heads", "."}).find("refs/heads/r1") == std::string::npos; }));
     s.settle();
     const std::string heads = s.gitOut(origin(s, repo), {"ls-remote", "--heads", "."});
@@ -700,9 +699,9 @@ GG_TEST("refs", "delete remote branch dialog deletes the branch on the remote an
     GG_REQUIRE(!others.empty());
     GG_REQUIRE(s.openRepository(repo));
     s.session()->showDeleteRemoteBranchDialog("origin/one");
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
+    GG_REQUIRE(s.dialogOpen("Delete remote branch"));
     GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Delete the branch 'one' on the remote 'origin'?");
-    s.dialogButton("Delete branch", "Delete");
+    s.dialogButton("Delete remote branch", "Delete remote");
     GG_CHECK(s.waitUntil([&] { return s.gitOut(origin(s, repo), {"ls-remote", "--heads", "."}).find("refs/heads/one") == std::string::npos; }));
     s.settle();
     GG_CHECK(refExists(s, repo, "refs/heads/one")); // the local branch stays
@@ -719,9 +718,9 @@ GG_TEST("refs", "forget refs dialog removes the checked remote-tracking branches
     s.git(repo, {"fetch", "-q", "origin"});
     GG_REQUIRE(s.openRepository(repo));
     s.session()->showForgetRefsDialog({"origin/f1", "origin/f2", "origin/f3"});
-    GG_REQUIRE(s.dialogOpen("Forget"));
-    ctx->ItemUncheck((s.child("//Forget", "##branches_list") + "/origin\\/f3##branches_origin\\/f3").c_str());
-    s.dialogButton("Forget", "Forget");
+    GG_REQUIRE(s.dialogOpen("Forget local"));
+    ctx->ItemUncheck((s.child("//Forget local", "##branches_list") + "/origin\\/f3##branches_origin\\/f3").c_str());
+    s.dialogButton("Forget local", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/remotes/origin/f1") && !refExists(s, repo, "refs/remotes/origin/f2"); }));
     s.settle();
     GG_CHECK(refExists(s, repo, "refs/remotes/origin/f3"));
@@ -740,16 +739,16 @@ GG_TEST("refs", "the menu of a remote-tracking row forgets only the local ref; o
     GG_REQUIRE(s.openRemote());
     GG_REQUIRE(s.itemExists(remoteRow("origin/f1").c_str()));
     ctx->ItemClick(remoteRow("origin/f1").c_str(), ImGuiMouseButton_Right);
-    for (const char* item : {"Delete on remote...", "Forget..."})
+    for (const char* item : {"Delete remote...", "Forget local..."})
         GG_CHECK(ctx->ItemExists((std::string("//$FOCUSED/") + item).c_str()));
     ctx->PopupCloseAll();
     ctx->Yield(2);
-    s.contextMenu(remoteRow("origin/f1").c_str(), "Forget...");
-    GG_REQUIRE(s.dialogOpen("Forget"));
+    s.contextMenu(remoteRow("origin/f1").c_str(), "Forget local...");
+    GG_REQUIRE(s.dialogOpen("Forget local"));
     const auto checked = s.app.dialogs().current()->checkedOptions("branches");
     GG_REQUIRE(checked.size() == 1);
     GG_CHECK_STR_EQ(checked.front(), "origin/f1");
-    s.dialogButton("Forget", "Forget");
+    s.dialogButton("Forget local", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/remotes/origin/f1"); }));
     s.settle();
     GG_CHECK(refExists(s, repo, "refs/remotes/origin/f2"));
@@ -771,14 +770,14 @@ GG_TEST("refs", "the multi menu of remote-tracking rows forgets them in one undo
     GG_REQUIRE(s.session()->branches().selection().names.size() == 2);
     ctx->ItemClick(remoteRow("origin/f2").c_str(), ImGuiMouseButton_Right);
     ctx->Yield(2);
-    for (const char* item : {"###history_visibility", "Delete on remote...", "Forget..."})
+    for (const char* item : {"###history_visibility", "Delete remote...", "Forget local..."})
         GG_CHECK(ctx->ItemExists((std::string("//$FOCUSED/") + item).c_str()));
     ctx->PopupCloseAll();
     ctx->Yield(2);
-    s.contextMenu(remoteRow("origin/f2").c_str(), "Forget...");
-    GG_REQUIRE(s.dialogOpen("Forget"));
+    s.contextMenu(remoteRow("origin/f2").c_str(), "Forget local...");
+    GG_REQUIRE(s.dialogOpen("Forget local"));
     GG_CHECK(s.app.dialogs().current()->checkedOptions("branches") == (std::vector<std::string>{"origin/f1", "origin/f2"}));
-    s.dialogButton("Forget", "Forget");
+    s.dialogButton("Forget local", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/remotes/origin/f1") && !refExists(s, repo, "refs/remotes/origin/f2"); }));
     s.settle();
     GG_CHECK(refExists(s, repo, "refs/remotes/origin/f3"));
@@ -797,10 +796,10 @@ GG_TEST("refs", "the multi menu of remote-tracking rows deletes the selected bra
     GG_REQUIRE(s.itemExists(remoteRow("origin/f3").c_str()));
     selectRemoteRows(s, {"origin/f1", "origin/f3"});
     GG_REQUIRE(s.session()->branches().selection().names.size() == 2);
-    s.contextMenu(remoteRow("origin/f1").c_str(), "Delete on remote...");
-    GG_REQUIRE(s.dialogOpen("Delete branches"));
+    s.contextMenu(remoteRow("origin/f1").c_str(), "Delete remote...");
+    GG_REQUIRE(s.dialogOpen("Delete remote branches"));
     GG_CHECK(s.app.dialogs().current()->checkedOptions("branches") == (std::vector<std::string>{"origin/f1", "origin/f3"}));
-    s.dialogButton("Delete branches", "Delete");
+    s.dialogButton("Delete remote branches", "Delete remote");
     GG_CHECK(s.waitUntil([&] { return s.gitOut(origin(s, repo), {"branch", "--list", "f1", "f3"}).empty(); }));
     s.settle();
     GG_CHECK(s.gitOut(origin(s, repo), {"branch", "--list", "f2"}).find("f2") != std::string::npos);
@@ -890,15 +889,15 @@ GG_TEST("refs", "a remote-tracking branch with a slash in its name can be forgot
     s.showPanel("Branches");
     GG_REQUIRE(s.openRemote());
     GG_REQUIRE(s.itemExists(remoteRow("origin/feature/x").c_str()));
-    s.contextMenu(remoteRow("origin/feature/x").c_str(), "Forget...");
-    GG_REQUIRE(s.dialogOpen("Forget"));
-    s.dialogButton("Forget", "Forget");
+    s.contextMenu(remoteRow("origin/feature/x").c_str(), "Forget local...");
+    GG_REQUIRE(s.dialogOpen("Forget local"));
+    s.dialogButton("Forget local", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/remotes/origin/feature/x"); }));
     s.settle();
     GG_CHECK(refExists(s, repo, "refs/remotes/origin/feature/y"));
-    s.contextMenu(remoteRow("origin/feature/y").c_str(), "Delete on remote...");
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
-    s.dialogButton("Delete branch", "Delete");
+    s.contextMenu(remoteRow("origin/feature/y").c_str(), "Delete remote...");
+    GG_REQUIRE(s.dialogOpen("Delete remote branch"));
+    s.dialogButton("Delete remote branch", "Delete remote");
     GG_CHECK(s.waitUntil([&] { return s.gitOut(origin(s, repo), {"branch", "--list", "feature/y"}).empty(); }));
     s.settle();
     GG_CHECK(!refExists(s, repo, "refs/remotes/origin/feature/y"));
@@ -912,10 +911,10 @@ GG_TEST("refs", "delete tags dialog deletes the checked local tags; one undo res
         s.git(repo, {"tag", name});
     GG_REQUIRE(s.openRepository(repo));
     s.session()->showDeleteTagsDialog({"t1", "t2", "t3"}, "");
-    GG_REQUIRE(s.dialogOpen("Delete tags"));
-    GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Delete these tags?");
-    ctx->ItemUncheck("//Delete tags/**/t3##tags_t3");
-    s.dialogButton("Delete tags", "Delete");
+    GG_REQUIRE(s.dialogOpen("Forget local tags"));
+    GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Forget these tags in this repository? The remotes keep them.");
+    ctx->ItemUncheck("//Forget local tags/**/t3##tags_t3");
+    s.dialogButton("Forget local tags", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/tags/t1") && !refExists(s, repo, "refs/tags/t2"); }));
     s.settle();
     GG_CHECK(refExists(s, repo, "refs/tags/t3"));
@@ -990,10 +989,10 @@ GG_TEST("refs", "delete tags dialog with a remote deletes the checked tags on th
     }
     GG_REQUIRE(s.openRepository(repo));
     s.session()->showDeleteTagsDialog({"v1", "v2"}, "origin");
-    GG_REQUIRE(s.dialogOpen("Delete tags"));
-    GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Delete these tags on 'origin'?");
-    ctx->ItemUncheck("//Delete tags/**/v2##tags_v2");
-    s.dialogButton("Delete tags", "Delete");
+    GG_REQUIRE(s.dialogOpen("Delete remote tags"));
+    GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Delete these tags on 'origin'? The local tags stay.");
+    ctx->ItemUncheck("//Delete remote tags/**/v2##tags_v2");
+    s.dialogButton("Delete remote tags", "Delete remote");
     GG_CHECK(s.waitUntil([&] { return s.gitOut(origin(s, repo), {"ls-remote", "--tags", "."}).find("refs/tags/v1") == std::string::npos; }));
     s.settle();
     GG_CHECK(s.gitOut(origin(s, repo), {"ls-remote", "--tags", "."}).find("refs/tags/v2") != std::string::npos);
@@ -1011,11 +1010,11 @@ GG_TEST("refs", "Delete branch: a branch merged into its local upstream has no w
     GG_REQUIRE(s.revParse(repo, "tracked") != s.head(repo));
     GG_REQUIRE(s.openRepository(repo));
     s.showPanel("Branches");
-    s.contextMenu(branchRow("tracked").c_str(), "Delete/Local");
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
+    s.contextMenu(branchRow("tracked").c_str(), "Forget local");
+    GG_REQUIRE(s.dialogOpen("Forget local branch"));
     GG_CHECK(s.waitUntil([&] { return mergedRowShown(s); }, 5.0f));
     GG_CHECK(deleteWarning(s).empty());
-    s.dialogButton("Delete branch", "Delete");
+    s.dialogButton("Forget local branch", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/heads/tracked"); }));
     s.settle();
 }
@@ -1029,11 +1028,11 @@ GG_TEST("refs", "Delete branch: Local and all remotes checks an unmerged branch 
     s.git(repo, {"switch", "-q", "main"});
     GG_REQUIRE(s.openRepository(repo));
     s.showPanel("Branches");
-    s.contextMenu(branchRow("ahead").c_str(), "Delete/Local and all remotes");
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
+    s.contextMenu(branchRow("ahead").c_str(), "Forget local and delete remote");
+    GG_REQUIRE(s.dialogOpen("Forget local and delete remote branch"));
     GG_CHECK(s.waitUntil([&] { return !deleteWarning(s).empty(); }, 5.0f));
     GG_CHECK(deleteWarning(s).find("is not merged into HEAD") != std::string::npos);
-    s.dialogButton("Delete branch", "Delete");
+    s.dialogButton("Forget local and delete remote branch", "Forget local and delete remote");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/heads/ahead"); }));
     GG_CHECK(s.waitUntil([&] { return s.gitOut(origin(s, repo), {"branch", "--list", "ahead"}).empty(); }));
     s.settle();
@@ -1048,16 +1047,16 @@ GG_TEST("refs", "delete a branch on its remote, and everywhere")
     s.git(repo, {"push", "-q", "-u", "origin", "both"});
     GG_REQUIRE(s.openRepository(repo));
     s.showPanel("Branches");
-    s.contextMenu(branchRow("remote-only").c_str(), "Delete/On its remote");
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
-    s.dialogButton("Delete branch", "Delete");
+    s.contextMenu(branchRow("remote-only").c_str(), "Delete remote");
+    GG_REQUIRE(s.dialogOpen("Delete remote branch"));
+    s.dialogButton("Delete remote branch", "Delete remote");
     GG_CHECK(s.waitUntil([&] { return s.gitOut(origin(s, repo), {"branch", "--list", "remote-only"}).empty(); }));
     s.settle();
     GG_CHECK(refExists(s, repo, "refs/heads/remote-only")); // local stays
     GG_CHECK(s.itemExists(branchRow("remote-only").c_str()));
-    s.contextMenu(branchRow("both").c_str(), "Delete/Local and all remotes");
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
-    s.dialogButton("Delete branch", "Delete");
+    s.contextMenu(branchRow("both").c_str(), "Forget local and delete remote");
+    GG_REQUIRE(s.dialogOpen("Forget local and delete remote branch"));
+    s.dialogButton("Forget local and delete remote branch", "Forget local and delete remote");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/heads/both"); }));
     s.settle();
     GG_CHECK(!s.gitMayFail(repo, {"rev-parse", "--verify", "-q", "refs/heads/both"}).ok());
@@ -1081,18 +1080,18 @@ GG_TEST("refs", "deleting a remote branch unsets the upstream of the local branc
     const auto upstream = [&](const char* b) { return gg::trim(s.gitMayFail(repo, {"rev-parse", "--abbrev-ref", std::string(b) + "@{upstream}"}).out); };
     GG_CHECK_STR_EQ(upstream("remote-only"), "origin/remote-only");
     // On its remote: the local branch stays, without an upstream.
-    s.contextMenu(branchRow("remote-only").c_str(), "Delete/On its remote");
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
-    s.dialogButton("Delete branch", "Delete");
+    s.contextMenu(branchRow("remote-only").c_str(), "Delete remote");
+    GG_REQUIRE(s.dialogOpen("Delete remote branch"));
+    s.dialogButton("Delete remote branch", "Delete remote");
     GG_CHECK(s.waitUntil([&] { return s.gitOut(origin(s, repo), {"branch", "--list", "remote-only"}).empty(); }));
     GG_CHECK(s.waitUntil([&] { return s.gitMayFail(repo, {"config", "--get", "branch.remote-only.merge"}).out.empty(); }));
     s.settle();
     GG_CHECK(refExists(s, repo, "refs/heads/remote-only"));
     GG_CHECK(s.gitMayFail(repo, {"config", "--get", "branch.remote-only.remote"}).out.empty());
     // Local and all remotes: another local branch that tracks the remote branch loses its upstream too.
-    s.contextMenu(branchRow("both").c_str(), "Delete/Local and all remotes");
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
-    s.dialogButton("Delete branch", "Delete");
+    s.contextMenu(branchRow("both").c_str(), "Forget local and delete remote");
+    GG_REQUIRE(s.dialogOpen("Forget local and delete remote branch"));
+    s.dialogButton("Forget local and delete remote branch", "Forget local and delete remote");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/heads/both"); }));
     GG_CHECK(s.waitUntil([&] { return s.gitMayFail(repo, {"config", "--get", "branch.other-name.merge"}).out.empty(); }));
     s.settle();
@@ -1110,9 +1109,9 @@ GG_TEST("refs", "a failed delete of a remote branch keeps the upstream of the lo
     s.git(origin(s, repo), {"config", "receive.denyDeletes", "true"});
     GG_REQUIRE(s.openRepository(repo));
     s.showPanel("Branches");
-    s.contextMenu(branchRow("topic").c_str(), "Delete/On its remote");
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
-    s.dialogButton("Delete branch", "Delete");
+    s.contextMenu(branchRow("topic").c_str(), "Delete remote");
+    GG_REQUIRE(s.dialogOpen("Delete remote branch"));
+    s.dialogButton("Delete remote branch", "Delete remote");
     s.settle();
     // The delete ran and the remote refused it.
     bool refused = false;
@@ -1140,18 +1139,18 @@ GG_TEST("refs", "branches: remote node, local branch and remote-tracking branch 
 
     // The remote: remote items, no branch items.
     ctx->ItemClick(node.c_str(), ImGuiMouseButton_Right);
-    for (const char* item : {"Copy name", "Copy URL", "Fetch", "Fetch and prune", "Fetch more...", "Forget...", "Pull", "Prune on fetch", "Edit URL...", "Delete"})
+    for (const char* item : {"Copy name", "Copy URL", "Fetch", "Fetch and prune", "Fetch more...", "Forget local...", "Pull", "Prune on fetch", "Edit URL...", "Remove remote"})
         GG_CHECK(ctx->ItemExists((std::string("//$FOCUSED/") + item).c_str()));
-    for (const char* item : {"Check out", "Merge into HEAD...", "Rename...", "Push", "Delete on remote...", "Set upstream..."})
+    for (const char* item : {"Check out", "Merge into HEAD...", "Rename...", "Push", "Delete remote...", "Set upstream..."})
         GG_CHECK(!ctx->ItemExists((std::string("//$FOCUSED/") + item).c_str()));
     ctx->PopupCloseAll();
     ctx->Yield(2);
 
     // A local branch: no remote-level items.
     ctx->ItemClick(lrow.c_str(), ImGuiMouseButton_Right);
-    for (const char* item : {"Check out", "Rename...", "Push", "Set upstream...", "Delete"})
+    for (const char* item : {"Check out", "Rename...", "Push", "Set upstream...", "Forget local"})
         GG_CHECK(ctx->ItemExists((std::string("//$FOCUSED/") + item).c_str()));
-    for (const char* item : {"Fetch", "Fetch and prune", "Fetch more...", "Forget...", "Copy URL", "Edit URL...", "Prune on fetch", "Delete on remote..."})
+    for (const char* item : {"Fetch", "Fetch and prune", "Fetch more...", "Forget local...", "Copy URL", "Edit URL...", "Prune on fetch", "Delete remote..."})
         GG_CHECK(!ctx->ItemExists((std::string("//$FOCUSED/") + item).c_str()));
     GG_CHECK(ctx->ItemExists("//$FOCUSED/Remote origin")); // main has origin/main
     ctx->PopupCloseAll();
@@ -1161,7 +1160,7 @@ GG_TEST("refs", "branches: remote node, local branch and remote-tracking branch 
     ctx->ItemClick(rrow.c_str(), ImGuiMouseButton_Right);
     // No local branch "topic": Check out opens a dialog, so it ends with "...".
     GG_CHECK_STR_EQ(s.itemLabel("//$FOCUSED/###check_out"), "Check out...###check_out");
-    for (const char* item : {"Create local branch...", "Merge into HEAD...", "Rebase HEAD onto branch", "Copy name", "Delete on remote..."})
+    for (const char* item : {"Create local branch...", "Merge into HEAD...", "Rebase HEAD onto branch", "Copy name", "Delete remote..."})
         GG_CHECK(ctx->ItemExists((std::string("//$FOCUSED/") + item).c_str()));
     for (const char* item : {"Fetch", "Copy URL", "Edit URL...", "Remote origin", "Rename...", "Set upstream...", "Set as upstream", "Push"})
         GG_CHECK(!ctx->ItemExists((std::string("//$FOCUSED/") + item).c_str()));
@@ -1169,9 +1168,9 @@ GG_TEST("refs", "branches: remote node, local branch and remote-tracking branch 
     ctx->Yield(2);
 
     // Delete it on the remote although no local branch has that name.
-    s.contextMenu(rrow.c_str(), "Delete on remote...");
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
-    s.dialogButton("Delete branch", "Delete");
+    s.contextMenu(rrow.c_str(), "Delete remote...");
+    GG_REQUIRE(s.dialogOpen("Delete remote branch"));
+    s.dialogButton("Delete remote branch", "Delete remote");
     GG_CHECK(s.waitUntil([&] { return s.gitOut(origin(s, repo), {"branch", "--list", "topic"}).empty(); }));
     GG_CHECK(s.waitUntil([&] { return !s.itemExists(rrow.c_str()); }));
     s.settle();
@@ -1203,7 +1202,7 @@ GG_TEST("refs", "branches: a local branch with one remote ref has a Remote subme
     ctx->ItemClick(branchRow("side").c_str(), ImGuiMouseButton_Right);
     ctx->MenuAction(ImGuiTestAction_Open, "//$FOCUSED/Remote origin");
     ctx->Yield(2);
-    for (const char* item : {"Reveal", "Copy name", "Create branch...", "Merge into HEAD...", "Rebase HEAD onto branch", "Set as upstream", "Delete on remote..."})
+    for (const char* item : {"Reveal", "Copy name", "Create branch...", "Merge into HEAD...", "Rebase HEAD onto branch", "Set as upstream", "Delete remote..."})
         GG_CHECK(ctx->ItemExists((std::string("//$FOCUSED/") + item).c_str()));
     for (const char* item : {"Create local branch...", "###check_out"})
         GG_CHECK(!ctx->ItemExists((std::string("//$FOCUSED/") + item).c_str()));
@@ -1264,7 +1263,7 @@ GG_TEST("refs", "branches: Set as upstream in the menu of a child row of a branc
     // The menu of a child row: the items of a remote-tracking branch, with Set as upstream; no Check out.
     ctx->ItemClick(second.c_str(), ImGuiMouseButton_Right);
     ctx->Yield(2);
-    for (const char* item : {"Reveal", "Copy name", "Create branch...", "Merge into HEAD...", "Set as upstream", "Delete on remote..."})
+    for (const char* item : {"Reveal", "Copy name", "Create branch...", "Merge into HEAD...", "Set as upstream", "Delete remote..."})
         GG_CHECK(ctx->ItemExists((std::string("//$FOCUSED/") + item).c_str()));
     for (const char* item : {"Create local branch...", "###check_out"})
         GG_CHECK(!ctx->ItemExists((std::string("//$FOCUSED/") + item).c_str()));
@@ -1564,14 +1563,14 @@ GG_TEST("refs", "tags: lightweight, annotated, delete, push, delete on remote")
     s.contextMenu(tagRow("v10").c_str(), "Push tag/origin");
     GG_CHECK(s.waitUntil([&] { return refExists(s, origin(s, repo), "refs/tags/v10"); }));
     s.settle();
-    // On origin now (read again after the push): Delete is a submenu, Local first.
+    // On origin now (read again after the push): the menu has Forget local, then Delete remote on origin.
     GG_REQUIRE(s.waitUntil([&] { return remoteHas("v10"); }));
-    s.contextMenu(tagRow("v10").c_str(), "Delete/Local");
+    s.contextMenu(tagRow("v10").c_str(), "Forget local");
     // The item only opens the dialog: the tag stays until the confirm.
-    GG_REQUIRE(s.dialogOpen("Delete tags"));
+    GG_REQUIRE(s.dialogOpen("Forget local tags"));
     s.settle();
     GG_CHECK(refExists(s, repo, "refs/tags/v10"));
-    s.dialogButton("Delete tags", "Delete");
+    s.dialogButton("Forget local tags", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/tags/v10"); }));
     s.settle();
     GG_CHECK(refExists(s, origin(s, repo), "refs/tags/v10"));
@@ -1579,16 +1578,16 @@ GG_TEST("refs", "tags: lightweight, annotated, delete, push, delete on remote")
     GG_CHECK(!s.itemExists(tagRow("v10").c_str()));
     s.git(repo, {"fetch", "-q", "origin", "refs/tags/v10:refs/tags/v10"});
     GG_REQUIRE(s.waitUntil([&] { return s.itemExists(tagRow("v10").c_str()); }));
-    s.contextMenu(tagRow("v10").c_str(), "Delete/origin");
-    GG_REQUIRE(s.dialogOpen("Delete tags"));
-    s.dialogButton("Delete tags", "Delete");
+    s.contextMenu(tagRow("v10").c_str(), "Delete remote on origin");
+    GG_REQUIRE(s.dialogOpen("Delete remote tags"));
+    s.dialogButton("Delete remote tags", "Delete remote");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, origin(s, repo), "refs/tags/v10"); }));
     s.settle();
     GG_REQUIRE(s.waitUntil([&] { return !remoteHas("v10"); }));
-    // Only here: a single Delete item.
-    s.contextMenu(tagRow("v9").c_str(), "Delete");
-    GG_REQUIRE(s.dialogOpen("Delete tags"));
-    s.dialogButton("Delete tags", "Delete");
+    // Only here: a single Forget local item.
+    s.contextMenu(tagRow("v9").c_str(), "Forget local");
+    GG_REQUIRE(s.dialogOpen("Forget local tags"));
+    s.dialogButton("Forget local tags", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/tags/v9"); }));
     s.settle();
 }
@@ -1626,11 +1625,11 @@ GG_TEST("refs", "the multi menu of tags deletes the selected tags locally")
     GG_REQUIRE(s.waitUntil([&] { return s.itemExists(tagRow("t3").c_str()); }));
     selectTags(s, {"t1", "t3"});
     GG_REQUIRE(s.session()->tags().selection().names.size() == 2);
-    s.contextMenu(tagRow("t3").c_str(), "Delete/Local");
-    GG_REQUIRE(s.dialogOpen("Delete tags"));
-    GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Delete these tags?");
+    s.contextMenu(tagRow("t3").c_str(), "Forget local");
+    GG_REQUIRE(s.dialogOpen("Forget local tags"));
+    GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Forget these tags in this repository? The remotes keep them.");
     GG_CHECK(s.app.dialogs().current()->checkedOptions("tags") == (std::vector<std::string>{"t1", "t3"}));
-    s.dialogButton("Delete tags", "Delete");
+    s.dialogButton("Forget local tags", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/tags/t1") && !refExists(s, repo, "refs/tags/t3"); }));
     s.settle();
     GG_CHECK(refExists(s, repo, "refs/tags/t2"));
@@ -1651,11 +1650,11 @@ GG_TEST("refs", "the multi menu of tags deletes on a remote only the selected ta
     }));
     selectTags(s, {"t1", "t2", "t3"});
     GG_REQUIRE(s.session()->tags().selection().names.size() == 3);
-    s.contextMenu(tagRow("t1").c_str(), "Delete/On origin");
-    GG_REQUIRE(s.dialogOpen("Delete tags"));
-    GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Delete these tags on 'origin'?");
+    s.contextMenu(tagRow("t1").c_str(), "Delete remote on origin");
+    GG_REQUIRE(s.dialogOpen("Delete remote tags"));
+    GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Delete these tags on 'origin'? The local tags stay.");
     GG_CHECK(s.app.dialogs().current()->checkedOptions("tags") == (std::vector<std::string>{"t1", "t3"}));
-    s.dialogButton("Delete tags", "Delete");
+    s.dialogButton("Delete remote tags", "Delete remote");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, origin(s, repo), "refs/tags/t1") && !refExists(s, origin(s, repo), "refs/tags/t3"); }));
     s.settle();
     // The local tags stay.
@@ -1763,9 +1762,9 @@ GG_TEST("refs", "remotes: add, edit URL, prune on fetch, delete")
     s.contextMenu("//Remotes/remote_backup/###row", "Prune on fetch");
     GG_CHECK(s.waitUntil([&] { return s.gitMayFail(repo, {"config", "remote.backup.prune"}).out == "false\n"; }));
     s.settle();
-    s.contextMenu("//Remotes/remote_backup/###row", "Delete");
-    GG_REQUIRE(s.dialogOpen("Delete remote"));
-    s.dialogButton("Delete remote", "Delete");
+    s.contextMenu("//Remotes/remote_backup/###row", "Remove remote");
+    GG_REQUIRE(s.dialogOpen("Remove remote"));
+    s.dialogButton("Remove remote", "Remove remote");
     GG_CHECK(s.waitUntil([&] { return !s.gitMayFail(repo, {"remote", "get-url", "backup"}).ok(); }));
     s.settle();
 }
@@ -1857,8 +1856,8 @@ GG_TEST("refs", "the group menu of local branches deletes the group branches, su
     s.showPanel("Branches");
     GG_REQUIRE(s.waitUntil([&] { return s.itemExists(branchRow("feature/one").c_str()); }));
     GG_REQUIRE(s.itemExists("//Branches/###group_local:feature:"));
-    s.contextMenu("//Branches/###group_local:feature:", "Delete/Local");
-    GG_REQUIRE(s.dialogOpen("Delete branches"));
+    s.contextMenu("//Branches/###group_local:feature:", "Forget local");
+    GG_REQUIRE(s.dialogOpen("Forget local branches"));
     const ggui::Form* form = s.app.dialogs().current();
     GG_REQUIRE(form != nullptr);
     // Exactly the branches of the group, in the order of the rows.
@@ -1868,7 +1867,7 @@ GG_TEST("refs", "the group menu of local branches deletes the group branches, su
         const ggui::Form* f = s.app.dialogs().current();
         return f && f->buttons[0].enabled(*f);
     }, 5.0f));
-    s.dialogButton("Delete branches", "Delete");
+    s.dialogButton("Forget local branches", "Forget local");
     GG_CHECK(s.waitUntil([&] {
         for (const auto& b : expected)
             if (refExists(s, repo, "refs/heads/" + b))
@@ -1888,16 +1887,16 @@ GG_TEST("refs", "the group menu of a nested subgroup deletes only the subgroup b
     GG_REQUIRE(s.openRepository(repo));
     s.showPanel("Branches");
     GG_REQUIRE(s.waitUntil([&] { return s.itemExists(branchRow("feature/sub/x").c_str()); }));
-    s.contextMenu("//Branches/###group_local:feature:/###group_local:feature:sub:", "Delete/Local");
-    GG_REQUIRE(s.dialogOpen("Delete branches"));
+    s.contextMenu("//Branches/###group_local:feature:/###group_local:feature:sub:", "Forget local");
+    GG_REQUIRE(s.dialogOpen("Forget local branches"));
     const ggui::Form* form = s.app.dialogs().current();
     GG_REQUIRE(form != nullptr);
     const std::vector<std::string> expected{"feature/sub/x", "feature/sub/y"};
     GG_CHECK(form->checkedOptions("branches") == expected);
-    s.dialogButton("Delete branches", "Cancel");
+    s.dialogButton("Forget local branches", "Cancel");
 }
 
-GG_TEST("refs", "the group menu item On its remote is enabled only when a group branch has an upstream")
+GG_TEST("refs", "the group menu item Delete remote is enabled only when a group branch has an upstream")
 {
     const fs::path repo = s.fixture(Recipe::WithRemote);
     for (const char* b : {"up/a", "up/b", "none/a", "none/b"})
@@ -1908,9 +1907,8 @@ GG_TEST("refs", "the group menu item On its remote is enabled only when a group 
     GG_REQUIRE(s.waitUntil([&] { return s.itemExists(branchRow("none/b").c_str()); }));
     const auto disabled = [&](const char* group) -> bool {
         ctx->ItemClick(group, ImGuiMouseButton_Right);
-        ctx->MenuAction(ImGuiTestAction_Open, "//$FOCUSED/Delete");
         ctx->Yield(2);
-        const ImGuiTestItemInfo info = ctx->ItemInfo("//$FOCUSED/On its remote", ImGuiTestOpFlags_NoError);
+        const ImGuiTestItemInfo info = ctx->ItemInfo("//$FOCUSED/Delete remote", ImGuiTestOpFlags_NoError);
         GG_CHECK(info.ID != 0);
         ctx->PopupCloseAll();
         ctx->Yield(2);
@@ -1919,13 +1917,13 @@ GG_TEST("refs", "the group menu item On its remote is enabled only when a group 
     GG_CHECK(disabled("//Branches/###group_local:none:"));
     GG_CHECK(!disabled("//Branches/###group_local:up:"));
     // The item sends only the branches that have an upstream.
-    s.contextMenu("//Branches/###group_local:up:", "Delete/On its remote");
-    GG_REQUIRE(s.dialogOpen("Delete branches"));
+    s.contextMenu("//Branches/###group_local:up:", "Delete remote");
+    GG_REQUIRE(s.dialogOpen("Delete remote branches"));
     const ggui::Form* form = s.app.dialogs().current();
     GG_REQUIRE(form != nullptr);
     const auto checked = form->checkedOptions("branches");
     GG_CHECK(checked.size() == 1 && checked.front() == "up/a");
-    s.dialogButton("Delete branches", "Cancel");
+    s.dialogButton("Delete remote branches", "Cancel");
 }
 
 GG_TEST("refs", "the group menu of remote branches forgets the group refs; one undo restores them")
@@ -1940,19 +1938,19 @@ GG_TEST("refs", "the group menu of remote branches forgets the group refs; one u
     ctx->ItemClick(group, ImGuiMouseButton_Right);
     ctx->Yield(2);
     GG_CHECK(!ctx->ItemExists("//$FOCUSED/###history_visibility"));
-    GG_CHECK(ctx->ItemExists("//$FOCUSED/Delete on remote..."));
-    GG_CHECK(ctx->ItemExists("//$FOCUSED/Forget..."));
+    GG_CHECK(ctx->ItemExists("//$FOCUSED/Delete remote..."));
+    GG_CHECK(ctx->ItemExists("//$FOCUSED/Forget local..."));
     GG_CHECK(!ctx->ItemExists("//$FOCUSED/Delete"));
     ctx->PopupCloseAll();
     ctx->Yield(2);
-    s.contextMenu(group, "Forget...");
-    GG_REQUIRE(s.dialogOpen("Forget"));
+    s.contextMenu(group, "Forget local...");
+    GG_REQUIRE(s.dialogOpen("Forget local"));
     const ggui::Form* form = s.app.dialogs().current();
     GG_REQUIRE(form != nullptr);
     // Exactly the branches of the group, in the order of the rows.
     const std::vector<std::string> expected{"origin/feature/one", "origin/feature/sub/x", "origin/feature/two"};
     GG_CHECK(form->checkedOptions("branches") == expected);
-    s.dialogButton("Forget", "Forget");
+    s.dialogButton("Forget local", "Forget local");
     GG_CHECK(s.waitUntil([&] {
         for (const auto& b : expected)
             if (refExists(s, repo, "refs/remotes/" + b))
@@ -1980,13 +1978,13 @@ GG_TEST("refs", "the group menu of remote branches deletes the group branches on
     s.showPanel("Branches");
     GG_REQUIRE(s.openRemote());
     GG_REQUIRE(s.waitUntil([&] { return s.itemExists(remoteRow("origin/feature/one").c_str()); }));
-    s.contextMenu("//Branches/remote_group_origin/origin/###group_remote:origin:feature:", "Delete on remote...");
-    GG_REQUIRE(s.dialogOpen("Delete branches"));
+    s.contextMenu("//Branches/remote_group_origin/origin/###group_remote:origin:feature:", "Delete remote...");
+    GG_REQUIRE(s.dialogOpen("Delete remote branches"));
     const ggui::Form* form = s.app.dialogs().current();
     GG_REQUIRE(form != nullptr);
     const std::vector<std::string> expected{"origin/feature/one", "origin/feature/sub/x", "origin/feature/two"};
     GG_CHECK(form->checkedOptions("branches") == expected);
-    s.dialogButton("Delete branches", "Delete");
+    s.dialogButton("Delete remote branches", "Delete remote");
     GG_CHECK(s.waitUntil([&] { return s.gitOut(origin(s, repo), {"branch", "--list", "feature/*"}).empty(); }));
     s.settle();
     for (const char* b : {"other/a", "solo"})
@@ -2001,12 +1999,12 @@ GG_TEST("refs", "the group menu of a nested remote subgroup acts only on the sub
     GG_REQUIRE(s.openRemote());
     GG_REQUIRE(s.waitUntil([&] { return s.itemExists(remoteRow("origin/feature/sub/x").c_str()); }));
     s.contextMenu("//Branches/remote_group_origin/origin/###group_remote:origin:feature:/###group_remote:origin:feature:sub:",
-        "Forget...");
-    GG_REQUIRE(s.dialogOpen("Forget"));
+        "Forget local...");
+    GG_REQUIRE(s.dialogOpen("Forget local"));
     const ggui::Form* form = s.app.dialogs().current();
     GG_REQUIRE(form != nullptr);
     GG_CHECK(form->checkedOptions("branches") == (std::vector<std::string>{"origin/feature/sub/x", "origin/feature/sub/y"}));
-    s.dialogButton("Forget", "Cancel");
+    s.dialogButton("Forget local", "Cancel");
 }
 
 // A repository with the tags release/1.0, release/2.0 and plain (no slash), the first and the third on origin.
@@ -2089,22 +2087,22 @@ GG_TEST("refs", "the folder menu of tags deletes the tags below it locally and o
         return it != tags.end() && it->second.ok;
     }));
     const std::vector<std::string> both{"release/1.0", "release/2.0"};
-    s.contextMenu("//Tags/###group_tag:release:", "Delete/On origin");
-    GG_REQUIRE(s.dialogOpen("Delete tags"));
+    s.contextMenu("//Tags/###group_tag:release:", "Delete remote on origin");
+    GG_REQUIRE(s.dialogOpen("Delete remote tags"));
     // Only the tag of the folder that origin has.
     GG_CHECK(s.app.dialogs().current()->checkedOptions("tags") == (std::vector<std::string>{"release/1.0"}));
-    GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Delete these tags on 'origin'?");
-    s.dialogButton("Delete tags", "Delete");
+    GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Delete these tags on 'origin'? The local tags stay.");
+    s.dialogButton("Delete remote tags", "Delete remote");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, origin(s, repo), "refs/tags/release/1.0"); }));
     s.settle();
     // The remote keeps the tag that was not in the list, and the local tags stay.
     GG_CHECK(refExists(s, origin(s, repo), "refs/tags/plain"));
     GG_CHECK(refExists(s, repo, "refs/tags/release/1.0") && refExists(s, repo, "refs/tags/release/2.0"));
-    s.contextMenu("//Tags/###group_tag:release:", "Delete/Local");
-    GG_REQUIRE(s.dialogOpen("Delete tags"));
-    GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Delete these tags?");
+    s.contextMenu("//Tags/###group_tag:release:", "Forget local");
+    GG_REQUIRE(s.dialogOpen("Forget local tags"));
+    GG_CHECK_STR_EQ(s.app.dialogs().current()->message, "Forget these tags in this repository? The remotes keep them.");
     GG_CHECK(s.app.dialogs().current()->checkedOptions("tags") == both);
-    s.dialogButton("Delete tags", "Delete");
+    s.dialogButton("Forget local tags", "Forget local");
     GG_CHECK(s.waitUntil([&] { return !refExists(s, repo, "refs/tags/release/1.0") && !refExists(s, repo, "refs/tags/release/2.0"); }));
     s.settle();
     GG_CHECK(refExists(s, repo, "refs/tags/plain"));
@@ -2251,7 +2249,7 @@ GG_TEST("refs", "the merged answers of a deleted branch leave the session when t
     s.settle();
     const size_t base = s.session()->branchMergedCount();
     s.session()->showDeleteBranchDialog("gone", 0);
-    GG_REQUIRE(s.dialogOpen("Delete branch"));
+    GG_REQUIRE(s.dialogOpen("Forget local branch"));
     GG_CHECK_EQ(s.session()->branchMergedCount(), base + 1);
     s.app.dialogs().closeAll();
     s.git(repo, {"branch", "-D", "gone"});

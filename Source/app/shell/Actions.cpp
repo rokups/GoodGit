@@ -1069,10 +1069,14 @@ void Actions::deleteBranches(std::vector<BranchDelete> items)
 {
     if (items.empty())
         return;
-    const std::string label = items.size() == 1 ? "delete branch " + items[0].name : "delete " + std::to_string(items.size()) + " branches";
     bool network = false;
-    for (const auto& item : items)
+    bool anyLocal = false;
+    for (const auto& item : items) {
         network = network || !item.remotes.empty();
+        anyLocal = anyLocal || item.local;
+    }
+    const std::string verb = anyLocal ? (network ? "forget local and delete remote" : "forget local") : "delete remote";
+    const std::string label = items.size() == 1 ? verb + " branch " + items[0].name : verb + " " + std::to_string(items.size()) + " branches";
     run(label,
         [items = std::move(items)](MutationContext& ctx) {
             for (const auto& item : items) {
@@ -1271,7 +1275,7 @@ void Actions::deleteTags(std::vector<std::string> names)
 {
     if (names.empty())
         return;
-    const std::string label = names.size() == 1 ? "delete tag " + names[0] : "delete " + std::to_string(names.size()) + " tags";
+    const std::string label = names.size() == 1 ? "forget local tag " + names[0] : "forget local " + std::to_string(names.size()) + " tags";
     run(label, [names = std::move(names)](MutationContext& ctx) {
         // One update-ref call with the names on stdin: a command line with many tags is too long.
         ctx.git({"update-ref", "--stdin"}, deleteCommands(names, "refs/tags/"));
@@ -1303,8 +1307,8 @@ void Actions::deleteRemoteTags(const std::string& remote, std::vector<std::strin
 {
     if (tags.empty())
         return;
-    const std::string label = tags.size() == 1 ? "delete tag " + tags[0] + " on " + remote
-                                               : "delete " + std::to_string(tags.size()) + " tags on " + remote;
+    const std::string label = tags.size() == 1 ? "delete remote tag " + tags[0] + " on " + remote
+                                               : "delete remote " + std::to_string(tags.size()) + " tags on " + remote;
     run(label,
         [remote, tags = std::move(tags)](MutationContext& ctx) {
             std::vector<std::string> args{"push", "--progress", remote, "--delete"};
@@ -1562,12 +1566,12 @@ void Actions::forgetRefs(const std::string& remote, std::vector<std::string> bra
         refs.push_back("refs/remotes/" + remote + "/" + b);
     for (const auto& t : tags)
         refs.push_back("refs/tags/" + t);
-    forgetRefsAs("forget from " + remote, std::move(refs));
+    forgetRefsAs("forget local refs of " + remote, std::move(refs));
 }
 
 void Actions::forgetRefs(std::vector<std::string> fullRefs)
 {
-    const std::string label = "forget " + std::to_string(fullRefs.size()) + " refs";
+    const std::string label = "forget local " + std::to_string(fullRefs.size()) + " refs";
     forgetRefsAs(label, std::move(fullRefs));
 }
 
