@@ -1406,6 +1406,27 @@ GG_TEST("dnd", "a tag that is not pushed moves at once with a drop on a commit; 
     GG_CHECK_STR_EQ(gg::trim(s.gitOut(r.path, {"tag", "-l", "--format=%(contents)", "v2"})), "the note");
 }
 
+GG_TEST("dnd", "an annotated tag keeps its exact message; a signed tag does not move")
+{
+    const Chain r = makeChain(s);
+    const std::string message = "first  \n# note\nlast  \n";
+    s.git(r.path, {"tag", "-a", "--cleanup=verbatim", "-F", "-", "v3", r.c[1]}, message);
+    // A tag object with a signature block, made with no gpg.
+    const std::string signedTag = "object " + r.c[1] + "\ntype commit\ntag sig\ntagger A <a@b.c> 1700000000 +0000\n\nsigned\n"
+                                  "-----BEGIN PGP SIGNATURE-----\n\nfake\n-----END PGP SIGNATURE-----\n";
+    s.git(r.path, {"update-ref", "refs/tags/sig", gg::trim(s.git(r.path, {"hash-object", "-t", "tag", "-w", "--stdin"}, signedTag).out)});
+    const std::string before = s.gitOut(r.path, {"for-each-ref", "--format=%(contents)", "refs/tags/v3"});
+    GG_REQUIRE(before.find("# note") != std::string::npos);
+    GG_REQUIRE(s.openRepository(r.path));
+    drag(s, badgeRef(r.c[1], "v3"), rowRef(r.c[2]));
+    GG_CHECK(s.waitUntil([&] { return s.revParse(r.path, "v3^{commit}") == r.c[2]; }));
+    GG_CHECK_STR_EQ(s.gitOut(r.path, {"for-each-ref", "--format=%(contents)", "refs/tags/v3"}), before);
+    const std::string signedId = s.revParse(r.path, "sig");
+    drag(s, badgeRef(r.c[1], "sig"), rowRef(r.c[3]));
+    s.settle();
+    GG_CHECK_STR_EQ(s.revParse(r.path, "sig"), signedId);
+}
+
 GG_TEST("dnd", "a tag that a remote has asks first: Cancel changes nothing, Move moves it and does not push")
 {
     const Chain r = makeChain(s);

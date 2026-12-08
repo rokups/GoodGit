@@ -1130,7 +1130,10 @@ void Actions::moveTag(const std::string& name, const std::string& to)
         if (gg::trim(ctx.git({"cat-file", "-t", ref}).out) == "tag") {
             // An annotated tag stays annotated: a new tag object with the old message (the tagger is you, now).
             const std::string message = ctx.git({"for-each-ref", "--format=%(contents)", ref}).out;
-            ctx.git({"tag", "-f", "-a", "-F", "-", "--", name, id}, message);
+            for (const char* mark : {"-----BEGIN PGP SIGNATURE-----", "-----BEGIN SSH SIGNATURE-----", "-----BEGIN SIGNED MESSAGE-----"})
+                if (message.find(mark) != std::string::npos)
+                    throw MutationError{Outcome::Refused, "A signed tag cannot move: the signature would break.", {}};
+            ctx.git({"-c", "tag.gpgSign=false", "tag", "-f", "-a", "--cleanup=verbatim", "-F", "-", "--", name, id}, message);
         } else
             ctx.git({"update-ref", "-m", "ggui: move tag", ref, id});
     });
