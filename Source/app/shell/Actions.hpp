@@ -134,6 +134,7 @@ public:
     // Deletes all the branches in one journaled operation. Undo restores all of them.
     void deleteBranches(std::vector<BranchDelete> items);
     void moveBranch(const std::string& name, const std::string& to);
+    void moveTag(const std::string& name, const std::string& to); // local only; an annotated tag keeps its message
     // git reset --soft|--mixed|--hard <commit>: the current branch `branch` moves to `commit`. A hard reset
     // that would discard changes of tracked files, or an untracked file that `commit` also has, is refused
     // (Outcome::LocalChanges, which opens the "Discard changes" dialog) unless `confirmed`.

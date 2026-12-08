@@ -1150,4 +1150,15 @@ void Session::popStash()
         m_actions->stashApply(0, m_snapshot->stashes.front().commit, true, false);
 }
 
+void Session::showMoveTagDialog(const std::string& tag, const std::string& to)
+{
+    Form f;
+    f.title = "Move published tag?";
+    f.message = "The tag '" + tag + "' is on a remote. A move rewrites it: the remote keeps the old tag until you push "
+                "it again, and other clones can hold the old one.\n\nThe move changes only your repository.";
+    f.buttons.push_back({"Move", [this, tag, to](Form&) { m_actions->moveTag(tag, to); }});
+    f.buttons.push_back({"Cancel", {}});
+    m_app.dialogs().open(std::move(f));
+}
+
 } // namespace ggui
