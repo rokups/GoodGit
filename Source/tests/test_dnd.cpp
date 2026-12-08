@@ -1382,4 +1382,77 @@ GG_TEST("dnd", "a branch dragged onto a branch that contains it: the merge adds 
     GG_CHECK_STR_EQ(repoState(s, r.path), before);
 }
 
+GG_TEST("dnd", "a tag that is not pushed moves at once with a drop on a commit; Undo restores it; its own commit does nothing")
+{
+    const Chain r = makeChain(s);
+    s.git(r.path, {"tag", "v1", r.c[1]});
+    s.git(r.path, {"tag", "-a", "-m", "the note", "v2", r.c[1]});
+    GG_REQUIRE(s.openRepository(r.path));
+    drag(s, badgeRef(r.c[1], "v1"), rowRef(r.c[1]));
+    drag(s, badgeRef(r.c[1], "v1"), badgeRef(r.c[1], "v1"));
+    s.settle();
+    GG_CHECK_STR_EQ(s.revParse(r.path, "v1^{commit}"), r.c[1]);
+    GG_CHECK(!s.dialogOpen("Move published tag?"));
+    drag(s, badgeRef(r.c[1], "v1"), rowRef(r.c[3]));
+    GG_CHECK(s.waitUntil([&] { return s.revParse(r.path, "v1^{commit}") == r.c[3]; }));
+    GG_CHECK(!s.dialogOpen("Move published tag?"));
+    s.settle();
+    ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
+    GG_CHECK(s.waitUntil([&] { return s.revParse(r.path, "v1^{commit}") == r.c[1]; }));
+    // An annotated tag stays annotated and keeps its message.
+    drag(s, badgeRef(r.c[1], "v2"), rowRef(r.c[2]));
+    GG_CHECK(s.waitUntil([&] { return s.revParse(r.path, "v2^{commit}") == r.c[2]; }));
+    GG_CHECK_STR_EQ(gg::trim(s.gitOut(r.path, {"cat-file", "-t", "v2"})), "tag");
+    GG_CHECK_STR_EQ(gg::trim(s.gitOut(r.path, {"tag", "-l", "--format=%(contents)", "v2"})), "the note");
+}
+
+GG_TEST("dnd", "an annotated tag keeps its exact message; a signed tag does not move")
+{
+    const Chain r = makeChain(s);
+    const std::string message = "first  \n# note\nlast  \n";
+    s.git(r.path, {"tag", "-a", "--cleanup=verbatim", "-F", "-", "v3", r.c[1]}, message);
+    // A tag object with a signature block, made with no gpg.
+    const std::string signedTag = "object " + r.c[1] + "\ntype commit\ntag sig\ntagger A <a@b.c> 1700000000 +0000\n\nsigned\n"
+                                  "-----BEGIN PGP SIGNATURE-----\n\nfake\n-----END PGP SIGNATURE-----\n";
+    s.git(r.path, {"update-ref", "refs/tags/sig", gg::trim(s.git(r.path, {"hash-object", "-t", "tag", "-w", "--stdin"}, signedTag).out)});
+    const std::string before = s.gitOut(r.path, {"for-each-ref", "--format=%(contents)", "refs/tags/v3"});
+    GG_REQUIRE(before.find("# note") != std::string::npos);
+    GG_REQUIRE(s.openRepository(r.path));
+    drag(s, badgeRef(r.c[1], "v3"), rowRef(r.c[2]));
+    GG_CHECK(s.waitUntil([&] { return s.revParse(r.path, "v3^{commit}") == r.c[2]; }));
+    GG_CHECK_STR_EQ(s.gitOut(r.path, {"for-each-ref", "--format=%(contents)", "refs/tags/v3"}), before);
+    const std::string signedId = s.revParse(r.path, "sig");
+    drag(s, badgeRef(r.c[1], "sig"), rowRef(r.c[3]));
+    s.settle();
+    GG_CHECK_STR_EQ(s.revParse(r.path, "sig"), signedId);
+}
+
+GG_TEST("dnd", "a tag that a remote has asks first: Cancel changes nothing, Move moves it and does not push")
+{
+    const Chain r = makeChain(s);
+    const fs::path origin = s.root() / "tagmove-origin.git";
+    s.git(s.root(), {"init", "-q", "--bare", "-b", "main", origin.string()});
+    s.git(r.path, {"remote", "add", "origin", origin.string()});
+    s.git(r.path, {"tag", "v1", r.c[1]});
+    s.git(r.path, {"push", "-q", "origin", "refs/tags/v1"});
+    GG_REQUIRE(s.openRepository(r.path));
+    GG_REQUIRE(s.waitUntil([&] {
+        const auto& all = s.session()->remoteTags();
+        const auto it = all.find("origin");
+        return it != all.end() && it->second.ok && it->second.tags.count("v1");
+    }));
+    s.settle();
+    drag(s, badgeRef(r.c[1], "v1"), rowRef(r.c[3]));
+    GG_REQUIRE(s.waitUntil([&] { return s.dialogOpen("Move published tag?"); }));
+    s.dialogButton("Move published tag?", "Cancel");
+    s.settle();
+    GG_CHECK_STR_EQ(s.revParse(r.path, "v1^{commit}"), r.c[1]);
+    drag(s, badgeRef(r.c[1], "v1"), rowRef(r.c[3]));
+    GG_REQUIRE(s.waitUntil([&] { return s.dialogOpen("Move published tag?"); }));
+    s.dialogButton("Move published tag?", "Move");
+    GG_CHECK(s.waitUntil([&] { return s.revParse(r.path, "v1^{commit}") == r.c[3]; }));
+    s.settle();
+    GG_CHECK_STR_EQ(s.revParse(origin, "v1^{commit}"), r.c[1]); // the remote keeps the old target
+}
+
 } // namespace ggtest

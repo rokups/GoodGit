@@ -254,6 +254,7 @@ public:
     void showForgetRefsDialog(std::vector<std::string> remoteBranches); // "origin/x" each: remove the local refs
     void showDeleteTagsDialog(std::vector<std::string> tags, const std::string& remote); // remote empty: local tags
     void showMoveBranchDialog(const std::string& branch, const std::string& to);
+    void showMoveTagDialog(const std::string& tag, const std::string& to); // a tag that a remote has
     void showSetUpstreamDialog(const std::string& branch);
     void showBranchFromStashDialog(int index, const core::Oid& commit);
     void showRenameStashDialog(int index);

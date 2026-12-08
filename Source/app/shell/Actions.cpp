@@ -1122,6 +1122,23 @@ void Actions::moveBranch(const std::string& name, const std::string& to)
     });
 }
 
+void Actions::moveTag(const std::string& name, const std::string& to)
+{
+    run("move tag " + name, [name, to](MutationContext& ctx) {
+        const std::string id = gg::trim(ctx.git({"rev-parse", "--verify", "--end-of-options", to + "^{commit}"}).out);
+        const std::string ref = "refs/tags/" + name;
+        if (gg::trim(ctx.git({"cat-file", "-t", ref}).out) == "tag") {
+            // An annotated tag stays annotated: a new tag object with the old message (the tagger is you, now).
+            const std::string message = ctx.git({"for-each-ref", "--format=%(contents)", ref}).out;
+            for (const char* mark : {"-----BEGIN PGP SIGNATURE-----", "-----BEGIN SSH SIGNATURE-----", "-----BEGIN SIGNED MESSAGE-----"})
+                if (message.find(mark) != std::string::npos)
+                    throw MutationError{Outcome::Refused, "A signed tag cannot move: the signature would break.", {}};
+            ctx.git({"-c", "tag.gpgSign=false", "tag", "-f", "-a", "--cleanup=verbatim", "-F", "-", "--", name, id}, message);
+        } else
+            ctx.git({"update-ref", "-m", "ggui: move tag", ref, id});
+    });
+}
+
 void Actions::resetBranch(const std::string& branch, const core::Oid& commit, ResetMode mode, bool confirmed)
 {
     const char* word = mode == ResetMode::Soft ? "soft" : mode == ResetMode::Mixed ? "mixed" : "hard";

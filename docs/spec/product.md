@@ -339,6 +339,9 @@ Legend: **K** = keep as is. **M** = keep the UI entry point but map it to Git se
     (X is a local branch: one that is not checked out is rebased with no change of the working tree, one
     behind Y fast-forwards, one that another worktree has checked out is refused) and Move X here;
     Shift at the drop moves the branch at once
+  - tag badge → commit: move the tag to the commit, at once. A tag that a remote has asks first
+    ("Move published tag?"). The move changes only the local tag: it does not push. An annotated tag stays
+    annotated with its message.
   - file(s) from Changes → commit: move the file changes into that commit
 - **K** Warn before rewriting published history (commits reachable from remote-tracking refs).
 

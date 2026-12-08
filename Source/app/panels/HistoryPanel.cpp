@@ -788,11 +788,18 @@ void HistoryPanel::dragAndDrop(const core::HistoryRow& row, int index)
     if (beginOpaqueDragSource()) {
         const ImVec2 start = ImGui::GetIO().MouseClickedPos[0];
         std::string branch;
+        const std::string* tag = nullptr; // points into m_rowBadges: no copy
         for (const auto& badge : m_rowBadges)
-            if (badge.kind == core::RefKind::LocalBranch && badge.rect.Contains(start))
-                branch = badge.name;
+            if (badge.rect.Contains(start)) {
+                if (badge.kind == core::RefKind::LocalBranch)
+                    branch = badge.name;
+                else if (badge.kind == core::RefKind::Tag)
+                    tag = &badge.name;
+            }
         if (!branch.empty())
             ImGui::SetDragDropPayload("GG_BRANCH", branch.data(), branch.size()); // a drop moves, merges or rebases: a menu asks
+        else if (tag)
+            ImGui::SetDragDropPayload("GG_TAG", tag->data(), tag->size()); // a drop moves the tag
         else {
             const std::string hex = row.id.hex();
             ImGui::SetDragDropPayload("GG_COMMIT", hex.data(), hex.size());
@@ -800,7 +807,10 @@ void HistoryPanel::dragAndDrop(const core::HistoryRow& row, int index)
         // The same preview for both drags. A branch drag shows the pill of the dragged branch. A commit drag shows
         // the branch that an Alt drop rebases (the same rule as the commit menu).
         std::string pill = branch;
-        if (pill.empty()) {
+        if (tag) {
+            ImGui::TextUnformatted(tag->c_str());
+            ImGui::SameLine();
+        } else if (pill.empty()) {
             m_session.requestDescendants(row.id);
             pill = rebaseSource(m_session, row).branch;
         }
@@ -928,6 +938,40 @@ void HistoryPanel::dragAndDrop(const core::HistoryRow& row, int index)
                 m_branchDrop = BranchDrop{branch, row.id, target};
                 m_openBranchDrop = true;
             }
+        }
+    }
+    if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("GG_TAG", peek)) {
+        const std::string_view tag(static_cast<const char*>(p->Data), static_cast<size_t>(p->DataSize)); // no copy
+        const auto it = std::find_if(m_snapshot->tags.begin(), m_snapshot->tags.end(), [&](const auto& t) { return t.name == tag; });
+        // On its own commit there is nothing to do.
+        const bool act = free && it != m_snapshot->tags.end() && it->target != row.id;
+        if (!free)
+            m_dropHintNext = "Wait: another task runs";
+        else if (!act)
+            m_dropHintNext.clear();
+        else {
+            // A stack buffer; a name that does not fit takes the heap.
+            char buf[256];
+            const int n = std::snprintf(buf, sizeof buf, "Move tag %.*s to %s", static_cast<int>(tag.size()), tag.data(), row.shortId.c_str());
+            if (n >= 0 && n < static_cast<int>(sizeof buf))
+                m_dropHintNext.assign(buf, static_cast<size_t>(n));
+            else
+                m_dropHintNext = "Move tag " + std::string(tag) + " to " + row.shortId;
+        }
+        if (act) {
+            ImDrawList* dl = ImGui::GetForegroundDrawList();
+            dl->PushClipRect(visible.Min, visible.Max, false); // the frame stays in the visible part of the table
+            dl->AddRect(rowRect.Min, rowRect.Max, IM_COL32(100, 175, 255, 255), 0.0f, 0, 2.0f);
+            dl->PopClipRect();
+        }
+        if (act && p->IsDelivery()) {
+            // A tag that a remote has: the move rewrites it, so a dialog asks first.
+            const auto remote = std::lower_bound(m_loadedRemoteTags.begin(), m_loadedRemoteTags.end(), tag,
+                [](const std::string& a, std::string_view b) { return std::string_view(a) < b; });
+            if (remote != m_loadedRemoteTags.end() && *remote == tag)
+                m_session.showMoveTagDialog(std::string(tag), row.id.hex());
+            else
+                actions.moveTag(std::string(tag), row.id.hex());
         }
     }
     if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("GG_FILES", ImGuiDragDropFlags_AcceptBeforeDelivery)) {

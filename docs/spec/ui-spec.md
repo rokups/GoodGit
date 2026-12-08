@@ -388,6 +388,13 @@ stays as it is (it is only limited to 50–300 % on load).
   a hint with the reason. Shift at the drop moves the branch at once, without the menu (the same rule for a branch of another worktree). A drop on the commit of
   X, or on its badge, does nothing. The menu closes without an action when X or the target goes away (a
   reload); its items are off while a task runs.
+- **Tag badge T → commit row or badge:** (the drag starts on a tag badge; payload `GG_TAG`.) The drop moves T
+  to the commit, with no menu and no modifier. The drag tooltip shows the name of T and the hint "Move tag T to
+  \<short ID\>". A drop on the commit of T does nothing and shows no hint. A tag that a remote has (its name is in
+  the list of `git ls-remote --tags`) opens the dialog "Move published tag?" first. The dialog says that the tag
+  is on a remote and that a move rewrites it, with the buttons "Move" and "Cancel". The move is local only: it
+  does not push. It runs as the undoable action "move tag T". An annotated tag stays annotated: the move makes a
+  new tag object with the old message. The drop is off while a task runs.
 - **Files from Changes → commit row:** a commit's files go to its parent, its child or the
   checked-out commit (other targets are refused with a notification); working tree files are
   folded into the target commit (descendants rebased, the working tree kept as it is).
