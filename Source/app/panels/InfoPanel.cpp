@@ -22,6 +22,12 @@ namespace ggui {
 
 namespace {
 
+// An editor buffer has no final newline: it shows as one empty line (two when the field is unfocused).
+std::string_view withoutFinalNewlines(std::string_view s)
+{
+    return s.substr(0, s.find_last_not_of('\n') + 1);
+}
+
 // A message field of the panel: its context menu has "Word wrap", and a sizer below it resizes it by whole
 // lines (shared by all the fields); both are kept in the view settings.
 void messageField(Session& session, const char* id, std::string* text, ImGuiInputTextFlags flags = ImGuiInputTextFlags_None)
@@ -31,8 +37,12 @@ void messageField(Session& session, const char* id, std::string* text, ImGuiInpu
         flags |= ImGuiInputTextFlags_WordWrap;
     int& lines = session.app().settings().data().infoMessageLines;
     const float lineHeight = ImGui::GetTextLineHeight();
-    ImGui::InputTextMultiline(id, text, ImVec2(-1, lineHeight * static_cast<float>(lines)), flags);
-    if (beginContextMenu((std::string(id) + "_menu").c_str())) {
+    // ImGui pads the text above and below inside the field.
+    const float height = lineHeight * static_cast<float>(lines) + ImGui::GetStyle().FramePadding.y * 2;
+    ImGui::InputTextMultiline(id, text, ImVec2(-1, height), flags);
+    if (ImGui::IsItemDeactivated())
+        text->resize(withoutFinalNewlines(*text).size());
+    if(beginContextMenu((std::string(id) + "_menu").c_str())) {
         if (menuItem(nullptr, "Word wrap", nullptr, &wrap)) {
             session.app().settings().data().infoWrapMessage = wrap;
             Settings::markViewDirty();
@@ -99,7 +109,7 @@ void InfoPanel::show(const Selection& sel)
 {
     // An unsaved edit stays as the one draft (with its commit id); a reverted edit drops it.
     if (m_details && !m_saved) {
-        if (m_message != m_details->message) {
+        if (m_message != withoutFinalNewlines(m_details->message)) {
             m_draftId = m_details->id;
             m_draft = m_message;
         } else if (m_draftId == m_details->id) {
@@ -136,10 +146,10 @@ void InfoPanel::onDetails(const core::CommitDetailsEvent& event)
     if (event.request != m_request)
         return;
     // A reload of the same commit keeps a message that the user edited.
-    const bool keepEdit = m_details && m_details->id == event.details->id && m_message != m_details->message;
+    const bool keepEdit = m_details && m_details->id == event.details->id && m_message != withoutFinalNewlines(m_details->message);
     m_details = event.details;
     if (!keepEdit)
-        m_message = !m_draft.empty() && m_draftId == m_details->id ? m_draft : m_details->message;
+        m_message = !m_draft.empty() && m_draftId == m_details->id ? std::string_view(m_draft) : withoutFinalNewlines(m_details->message);
 }
 
 // The rows a real commit shows, filled with what the commit would be if made now: the configured
@@ -270,13 +280,13 @@ void InfoPanel::draw(bool* open)
         if (snap && snap->state != core::RepoState::None) {
             ImGui::SeparatorText("Message in progress (MERGE_MSG)");
             if (m_mergeMessageSource != snap->mergeMessage) {
-                m_mergeMessage = snap->mergeMessage;
+                m_mergeMessage = withoutFinalNewlines(snap->mergeMessage);
                 m_mergeMessageSource = snap->mergeMessage;
             }
             messageField(m_session, "##merge_message", &m_mergeMessage);
-            ImGui::BeginDisabled(!m_session.actions().busy().empty() || m_mergeMessage == snap->mergeMessage);
+            ImGui::BeginDisabled(!m_session.actions().busy().empty() || m_mergeMessage == withoutFinalNewlines(snap->mergeMessage));
             if (button(ICON_MS_SAVE, "Save message##save_merge_message"))
-                m_session.actions().saveMergeMessage(m_mergeMessage);
+                m_session.actions().saveMergeMessage(m_mergeMessage + '\n');
             ImGui::EndDisabled();
         }
         ImGui::End();
@@ -299,19 +309,20 @@ void InfoPanel::draw(bool* open)
     const bool free = m_session.actions().busy().empty();
     const auto status = m_session.status();
     const bool stagedPresent = status && !status->staged.empty();
-    ImGui::BeginDisabled(!editable || !free || m_message == d.message || gg::trim(m_message).empty());
+    ImGui::BeginDisabled(!editable || !free || m_message == withoutFinalNewlines(d.message) || gg::trim(m_message).empty());
     // Red only when the commit is pushed: saving it rewrites published history, and the rewrite asks first.
     const bool pushed = !stash && d.published;
     if (pushed ? dangerButton(ICON_MS_SAVE, "Save message###save_message")
                : button(ICON_MS_SAVE, "Save message###save_message")) {
         m_draft.clear();
         m_saved = true;
+        const std::string message = m_message + '\n'; // the final newline that the editor does not hold
         if (stash)
-            m_session.actions().stashReword(m_selection.stashIndex, d.id, m_message);
+            m_session.actions().stashReword(m_selection.stashIndex, d.id, message);
         else if (isHead)
-            m_session.actions().amend(m_message, false, true);
+            m_session.actions().amend(message, false, true);
         else
-            m_session.actions().reword(d.id, m_message);
+            m_session.actions().reword(d.id, message);
     }
     ImGui::EndDisabled();
     if (itemHoveredForTooltip(ImGuiHoveredFlags_AllowWhenDisabled)) {
