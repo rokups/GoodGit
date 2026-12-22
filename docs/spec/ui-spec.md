@@ -75,7 +75,9 @@ Branches, Tags, Worktrees, Remotes, Stashes, Reflog, Operations) · Previous cha
 
 ### 1.4 Toolbar — window `"Toolbar###Toolbar"` (K + N)
 Left to right, each button has a tooltip with its shortcut:
-New `##tb_new` · Commit `##tb_commit` (always "Commit", whatever is selected; the dialog's
+New `##tb_new` · Squash into HEAD `##tb_squash` (amends HEAD and keeps its message: the staged
+changes, else all modified files; Shift: also the untracked files; disabled with nothing to
+squash, during an operation and with native conflicts) · Commit `##tb_commit` (always "Commit", whatever is selected; the dialog's
 *Amend* checkbox amends HEAD) · Undo `##tb_undo` ·
 Redo `##tb_redo` · Refresh `##tb_refresh` · **N** Fetch `##tb_fetch` + `##tb_fetch_menu` (items: Fetch <remote> · Fetch and prune · Fetch tags · Fetch more… · Forget local…) ·
 Pull `##tb_pull` + `##tb_pull_menu` (badge ↓n) · Push `##tb_push` + `##tb_push_menu` (badge ↑n) ·

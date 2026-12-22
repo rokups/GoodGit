@@ -494,6 +494,18 @@ void App::drawRepositoryButtons()
     if (iconButton(ICON_MS_ADD, "##tb_new", tip("New commit on the selection, checked out detached (Ctrl+N)"), free && canNew))
         s->newCommitOn(targetCommit(*s));
     ImGui::SameLine();
+    const bool shift = ImGui::GetIO().KeyShift;
+    bool canSquash = false;
+    if (free && !s->snapshot()->head.isNull() && s->snapshot()->state == core::RepoState::None) {
+        const auto st = s->status();
+        canSquash = st && !st->partial && !nativeConflicts(*s)
+            && (!st->staged.empty() || !st->unstaged.empty() || (shift && !st->untracked.empty()));
+    }
+    if (iconButton(ICON_MS_EDIT_NOTE, "##tb_squash",
+            tip("Squash the changes into HEAD: the staged ones, else all modified (Shift: also the untracked files)"),
+            canSquash))
+        s->actions().squashIntoHead(shift);
+    ImGui::SameLine();
     if (iconButton(ICON_MS_CHECK " Commit", "##tb_commit", tip("Commit the index (tick Amend to rewrite HEAD)"),
             free && !s->snapshot()->bare))
         s->showCommitDialog();
