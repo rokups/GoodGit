@@ -119,6 +119,8 @@ public:
     // Amends HEAD with the staged changes; with nothing staged, with all modified files.
     // `untracked`: the untracked files too.
     void squashIntoHead(bool untracked);
+    // Amends HEAD with the staged changes and the files that resolve its first-class conflicts.
+    void amendResolution();
     // `branch`: advance that local branch (at the first parent) and switch to it.
     void newCommit(const std::vector<std::string>& parents, bool detach, const std::string& message = {},
         const std::string& branch = {});

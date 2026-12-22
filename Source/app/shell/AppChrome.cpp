@@ -640,8 +640,34 @@ void App::drawStateBadge()
 {
     Session& s = *m_session;
     const auto& snap = *s.snapshot();
-    if (snap.state == core::RepoState::None)
+    if (snap.state == core::RepoState::None) {
+        const auto st = s.status();
+        if (!st || st->headConflicts.empty())
+            return;
+        // Not resolved: still conflicted, or an edit broke a region and left markers as text.
+        size_t unresolved = 0;
+        for (const auto& path : st->headConflicts) {
+            auto broken = [&](const auto& e) { return e.path == path && !e.brokenMarkerLines.empty(); };
+            if (std::any_of(st->conflicted.begin(), st->conflicted.end(), [&](const auto& e) { return e.path == path; })
+                || std::any_of(st->staged.begin(), st->staged.end(), broken)
+                || std::any_of(st->unstaged.begin(), st->unstaged.end(), broken))
+                ++unresolved;
+        }
+        ImGui::SameLine();
+        drawBadge("CONFLICTED COMMIT###tb_head_conflict", theme().palette().conflictFill);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!s.actions().busy().empty() || unresolved > 0 || nativeConflicts(s));
+        if (smallButton(ICON_MS_CHECK_CIRCLE, "Amend resolution##tb_amend_resolution"))
+            s.actions().amendResolution();
+        if (itemHoveredForTooltip()) {
+            if (unresolved > 0)
+                tooltip("HEAD has %zu unresolved conflicted file(s): resolve them, then amend HEAD", unresolved);
+            else
+                tooltip("Amend HEAD with the staged changes and the resolved files");
+        }
+        ImGui::EndDisabled();
         return;
+    }
     ImGui::SameLine();
     std::string badge = core::repoStateBadge(snap.state);
     if (!snap.stateDetail.empty())

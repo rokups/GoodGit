@@ -266,6 +266,7 @@ struct StatusResult {
     std::vector<StatusEntry> unstaged;
     std::vector<StatusEntry> untracked;
     std::vector<StatusEntry> conflicted;
+    std::vector<std::string> headConflicts; // paths whose HEAD version is a first-class conflict, also when the working tree resolved them
     bool empty() const { return staged.empty() && unstaged.empty() && untracked.empty() && conflicted.empty(); }
 };
 using StatusPtr = std::shared_ptr<const StatusResult>;

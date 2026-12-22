@@ -656,6 +656,9 @@ commit is conflicted is a pure function of its tree.
   - **Amend** the commit: descendants are rebased, and their copies of the conflict
     resolve too, or
   - **New commit** on top.
+- When HEAD is the conflicted commit, the toolbar shows the badge `##tb_head_conflict`
+  (CONFLICTED COMMIT). Its button *Amend resolution* `##tb_amend_resolution` amends HEAD with
+  the staged changes and the resolved files. The button is disabled while a file is unresolved.
 - The toolbar button *Squash into HEAD* `##tb_squash` amends HEAD with the staged changes, else
   with all modified files. With Shift it also takes the untracked files.
 - The menu items are "Resolve with merge tool" and "Mark current file resolved".

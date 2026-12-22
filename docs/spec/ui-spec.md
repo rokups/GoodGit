@@ -83,6 +83,10 @@ Redo `##tb_redo` · Refresh `##tb_refresh` · **N** Fetch `##tb_fetch` + `##tb_f
 Pull `##tb_pull` + `##tb_pull_menu` (badge ↓n) · Push `##tb_push` + `##tb_push_menu` (badge ↑n) ·
 **N** Stash `##tb_stash` · Pop `##tb_pop` · repository switcher `##tb_repo` (combo of open and
 recent repositories, as wide as the name it shows (12 to 28 font sizes; a longer name loses its start to an ellipsis, so its base name stays, and a tooltip on the closed combo gives the whole name; the list is the Recent menu list: rows `switch_<n>`, filter field `##tb_repo_filter`, the same detail, "No match" text and filter, which is empty at each opening; with more than 12 recent repositories (no limit; the rows of a shorter list are drawn directly in the popup) the rows scroll in a child area of 12 rows, so the field stays in view, the scrollbar does not clip the widest row, the area starts at the top at each opening (a popup that starts on the current row keeps its scroll) and Down on the last row goes to the first row; the list is as wide as its longest row and the field fills it; the current repository is shown selected; the popup starts on the current row, not on the field); Enter opens it, Down walks the entries, Enter switches, Delete forgets the focused entry other than the current one) · folder `##tb_open` (opens the working directory in the file manager) ·
+when no operation is in progress and HEAD is a conflicted commit (also when the working tree
+resolved it): badge `##tb_head_conflict` (CONFLICTED COMMIT) with *Amend resolution*
+`##tb_amend_resolution` (amends HEAD with the staged changes and the resolved files; other
+unstaged files stay; disabled while a file of HEAD is unresolved, with native conflicts or while busy) ·
 current branch label `##tb_branch` (plain text: branch name or "detached") · HEAD ID `##tb_head`
 (short ID, clickable text; right-click: the Copy ID item) ·
 **N** repository-state badge `##tb_state` (MERGING, REBASING, CHERRY-PICKING, REVERTING,

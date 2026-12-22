@@ -1134,9 +1134,10 @@ void addFirstClassConflicts(git_repository* repo, StatusResult& status, void* co
             for (auto& e : *list)
                 if (auto it = broken.find(e.path); it != broken.end())
                     e.brokenMarkerLines = it->second;
+    status.headConflicts.assign(headConflicted.begin(), headConflicted.end());
 }
 
-// ---- Diff --------------------------------------------------------------------------------------
+// ---- Diff--------------------------------------------------------------------------------------
 
 namespace {
 

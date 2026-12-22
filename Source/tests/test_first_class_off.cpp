@@ -80,6 +80,9 @@ GG_TEST("first_class", "gg.firstClassConflicts off: no first-class entries and n
     s.session()->history().reload();
     GG_CHECK(s.waitUntil([&] { return !hasFirstClass(s) && s.session()->status() != nullptr; }));
     GG_CHECK(s.waitUntil([&] { return s.session()->conflictsOf(Oid::fromHex(conflictedId)) == nullptr; }));
+    GG_CHECK(s.session()->status()->headConflicts.empty());
+    ctx->Yield(2);
+    GG_CHECK(!s.itemExists("//###Toolbar/###tb_head_conflict"));
     // On again: both return.
     s.setFirstClassConflicts(repo, true);
     s.session()->refresh();

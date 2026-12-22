@@ -510,6 +510,19 @@ void Actions::squashIntoHead(bool untracked)
     amend({}, false, false, {}, {}, std::move(stage));
 }
 
+void Actions::amendResolution()
+{
+    const auto st = m_session.status();
+    if (!st)
+        return;
+    std::vector<std::string> paths;
+    for (const auto& e : st->unstaged)
+        if (std::find(st->headConflicts.begin(), st->headConflicts.end(), e.path) != st->headConflicts.end())
+            paths.push_back(e.path);
+    // An `add -A` with no path stages every file.
+    amend({}, false, false, {}, {}, paths.empty() ? paths : withPaths({"add", "-A"}, paths));
+}
+
 void Actions::amendNow(const std::string& message, bool noVerify, bool messageOnly, Callback done,
     std::vector<std::string> stage)
 {

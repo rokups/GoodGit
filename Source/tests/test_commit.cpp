@@ -26,6 +26,7 @@ void writeHook(Scenario& s, const fs::path& repo, const std::string& name, const
 }
 
 const char* const kSquash = "//###Toolbar/###tb_squash";
+const char* const kAmendResolution = "//###Toolbar/Amend resolution##tb_amend_resolution";
 
 bool disabledItem(Scenario& s, const char* ref)
 {
@@ -969,6 +970,40 @@ GG_TEST("commit", "toolbar squash into a published HEAD asks first; Cancel chang
     GG_CHECK(s.waitUntil([&] { return s.head(repo) != head; }));
     s.settle();
     GG_CHECK(s.statusPorcelain(repo).empty());
+}
+
+GG_TEST("commit", "Amend resolution: a resolved conflicted HEAD is confirmed from the toolbar; Undo restores it")
+{
+    const fs::path repo = s.fixture(Recipe::Conflicted2);
+    const std::string head = s.head(repo);
+    const std::string parent = s.revParse(repo, "HEAD~1");
+    const std::string resolved = "top\nx=3\nbottom\n";
+    GG_REQUIRE(s.openRepository(repo));
+    GG_REQUIRE(s.waitUntil([&] { return s.itemExists(kAmendResolution); }));
+    GG_CHECK(s.itemExists("//###Toolbar/###tb_head_conflict"));
+    GG_CHECK(disabledItem(s, kAmendResolution));
+    // One marker left behind: the file is not resolved.
+    s.write(repo, "conflict.txt", "top\nx=3\n>>>>>>> side 2\nbottom\n");
+    GG_REQUIRE(s.waitUntil([&] {
+        const auto st = s.session()->status();
+        return st && st->unstaged.size() == 1 && !st->unstaged[0].brokenMarkerLines.empty();
+    }));
+    ctx->Yield(2);
+    GG_CHECK(disabledItem(s, kAmendResolution));
+    s.write(repo, "conflict.txt", resolved);
+    s.write(repo, "other.txt", "changed\n");
+    GG_CHECK(s.waitUntil([&] { return !disabledItem(s, kAmendResolution); }));
+    ctx->ItemClick(kAmendResolution);
+    GG_CHECK(s.waitUntil([&] { return s.head(repo) != head; }));
+    s.settle();
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"show", "HEAD:conflict.txt"}), "top\nx=3\nbottom");
+    GG_CHECK_STR_EQ(s.revParse(repo, "HEAD~1"), parent);
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"diff", "--name-only"}), "other.txt");
+    GG_CHECK(s.waitUntil([&] { return !s.itemExists(kAmendResolution); }));
+    ctx->ItemClick("//###Toolbar/###tb_undo");
+    GG_CHECK(s.waitUntil([&] { return s.head(repo) == head; }));
+    s.settle();
+    GG_CHECK_STR_EQ(s.read(repo, "conflict.txt"), resolved);
 }
 
 GG_TEST("commit", "toolbar squash into a HEAD with an empty message")
