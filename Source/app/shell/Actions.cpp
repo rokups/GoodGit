@@ -440,7 +440,7 @@ fs::path editSessionFile(MutationContext& ctx)
 } // namespace
 
 void Actions::amend(const std::string& message, bool noVerify, bool messageOnly, Callback done,
-    std::function<void()> declined)
+    std::function<void()> declined, StageStep stage)
 {
     // Like every rewrite: what would be rewritten (HEAD and its descendants) and is already on a
     // remote is found first (in memory, nothing written), and asked about.
@@ -457,19 +457,19 @@ void Actions::amend(const std::string& message, bool noVerify, bool messageOnly,
             gg::rewrite::Rewriter rewriter(ctx.cwd());
             *published = rewriter.compute(plan).published.size();
         },
-        [this, published, message, noVerify, messageOnly, done = std::move(done), declined = std::move(declined)](
-            const core::MutationFinishedEvent& e) mutable {
+        [this, published, message, noVerify, messageOnly, done = std::move(done), declined = std::move(declined),
+            stage = std::move(stage)](const core::MutationFinishedEvent& e) mutable {
             // A failed look goes on to the real amend, which reports its own error.
             if (e.outcome != Outcome::Ok || *published == 0) {
-                amendNow(message, noVerify, messageOnly, std::move(done));
+                amendNow(message, noVerify, messageOnly, std::move(done), std::move(stage));
                 return;
             }
             Form f;
             f.title = "Rewrite published history?";
             f.message = std::to_string(*published) + " of the rewritten commits are already on a remote. "
                                                      "Rewriting them makes your branch diverge from it.\n\nContinue?";
-            f.buttons.push_back({"Rewrite", [this, message, noVerify, messageOnly, done](Form&) {
-                                     amendNow(message, noVerify, messageOnly, done);
+            f.buttons.push_back({"Rewrite", [this, message, noVerify, messageOnly, done, stage](Form&) {
+                                     amendNow(message, noVerify, messageOnly, done, stage);
                                  }});
             f.buttons.back().danger = true;
             f.buttons.push_back({"Cancel", [declined](Form&) {
@@ -493,7 +493,41 @@ void dropAmendedKeep(MutationContext& ctx, const std::string& before)
         ctx.gitMayFail({"update-ref", "-d", gg::keep::refName(before), before}); // not fatal: the commit exists
 }
 
-void Actions::amendNow(const std::string& message, bool noVerify, bool messageOnly, Callback done)
+void Actions::squashIntoHead(bool untracked)
+{
+    // The status on screen can be old: the mutation reads the index itself.
+    amend({}, false, false, {}, {}, [untracked](MutationContext& ctx) {
+        if (ctx.gitMayFail({"diff", "--cached", "--quiet"}).ok()) {
+            ctx.git({"add", untracked ? "-A" : "-u"});
+        } else if (untracked) {
+            std::istringstream out(ctx.git({"ls-files", "-z", "--others", "--exclude-standard"}).out);
+            std::vector<std::string> paths;
+            for (std::string path; std::getline(out, path, '\0');)
+                paths.push_back(path);
+            // An `add -A` with no path stages every file.
+            if (!paths.empty())
+                ctx.git(withPaths({"add", "-A"}, paths));
+        }
+    });
+}
+
+void Actions::amendResolution()
+{
+    const auto st = m_session.status();
+    if (!st)
+        return;
+    std::vector<std::string> paths;
+    for (const auto& e : st->unstaged)
+        if (std::find(st->headConflicts.begin(), st->headConflicts.end(), e.path) != st->headConflicts.end())
+            paths.push_back(e.path);
+    // An `add -A` with no path stages every file.
+    StageStep stage;
+    if (!paths.empty())
+        stage = [args = withPaths({"add", "-A"}, paths)](MutationContext& ctx) { ctx.git(args); };
+    amend({}, false, false, {}, {}, std::move(stage));
+}
+
+void Actions::amendNow(const std::string& message, bool noVerify, bool messageOnly, Callback done, StageStep stage)
 {
     const std::string label = messageOnly ? "reword HEAD" : "amend";
     if (!done)
@@ -504,12 +538,13 @@ void Actions::amendNow(const std::string& message, bool noVerify, bool messageOn
                 handleDefault(e);
         };
     run(label,
-        [message, noVerify, messageOnly](MutationContext& ctx) {
+        [message, noVerify, messageOnly, stage = std::move(stage)](MutationContext& ctx) {
             std::vector<std::string> args{"commit", "-q", "--amend", "--allow-empty"};
             if (messageOnly)
                 args.emplace_back("--only");
             if (message.empty()) {
                 args.emplace_back("--no-edit");
+                args.emplace_back("--allow-empty-message");
             } else {
                 args.emplace_back("-F");
                 args.emplace_back("-");
@@ -517,6 +552,19 @@ void Actions::amendNow(const std::string& message, bool noVerify, bool messageOn
             if (noVerify)
                 args.emplace_back("--no-verify");
             const std::string before = gg::trim(ctx.git({"rev-parse", "HEAD"}).out);
+            if (stage) {
+                // write-tree fails with unmerged entries: then there is no tree to put back.
+                const auto index = ctx.gitMayFail({"write-tree"});
+                if (index.ok())
+                    ctx.rollback.push_back([before, tree = gg::trim(index.out)](MutationContext& c) {
+                        // After a new commit, the old index shows its changes as reverted.
+                        if (gg::trim(c.gitMayFail({"rev-parse", "HEAD"}).out) != before)
+                            return std::string();
+                        const auto r = c.gitMayFail({"read-tree", tree});
+                        return r.ok() ? std::string() : r.message();
+                    });
+                stage(ctx);
+            }
             // Descendants of the amended commit (an edited commit in the middle of a stack, a
             // conflicted commit, …) are restacked onto it, all or nothing: the restack is first
             // computed in memory with the index as the new tree, so one that cannot be done

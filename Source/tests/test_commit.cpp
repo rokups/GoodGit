@@ -25,6 +25,23 @@ void writeHook(Scenario& s, const fs::path& repo, const std::string& name, const
     fs::permissions(hook, fs::perms::owner_all);
 }
 
+const char* const kSquash = "//###Toolbar/###tb_squash";
+const char* const kAmendResolution = "//###Toolbar/Amend resolution##tb_amend_resolution";
+
+bool disabledItem(Scenario& s, const char* ref)
+{
+    return (s.ctx->ItemInfo(ref).ItemFlags & ImGuiItemFlags_Disabled) != 0;
+}
+
+bool statusHas(Scenario& s, size_t staged, size_t unstaged, size_t untracked)
+{
+    return s.waitUntil([&] {
+        const auto st = s.session()->status();
+        return st && !st->partial && st->staged.size() == staged && st->unstaged.size() == unstaged
+            && st->untracked.size() == untracked;
+    });
+}
+
 } // namespace
 
 GG_TEST("commit", "commit the index from the toolbar; hooks run natively")
@@ -897,6 +914,180 @@ GG_TEST("commit", "git gg new: a locked branch ref fails with the git error and 
     fs::remove(repo / ".git" / "refs" / "heads" / (branch + ".lock"));
     r = s.gitgg(repo, {"new", "-m", "Unlocked"});
     GG_CHECK_EQ(r.exitCode, 0);
+}
+
+GG_TEST("commit", "toolbar squash: staged changes, else all modified; Shift adds the untracked files")
+{
+    const fs::path repo = s.fixture(Recipe::Linear);
+    const std::string parent = s.revParse(repo, "HEAD~1");
+    const std::string message = headMessage(s, repo);
+    GG_REQUIRE(s.openRepository(repo));
+    GG_REQUIRE(statusHas(s, 0, 0, 0));
+    ctx->Yield(2);
+    GG_CHECK(disabledItem(s, kSquash));
+    auto squash = [&](bool shift) {
+        const std::string head = s.head(repo);
+        if (shift)
+            ctx->KeyDown(ImGuiMod_Shift);
+        ctx->Yield(2);
+        ctx->ItemClick(kSquash);
+        if (shift)
+            ctx->KeyUp(ImGuiMod_Shift);
+        GG_CHECK(s.waitUntil([&] { return s.head(repo) != head; }));
+        s.settle();
+        GG_CHECK_STR_EQ(s.revParse(repo, "HEAD~1"), parent);
+        GG_CHECK_STR_EQ(headMessage(s, repo), message);
+    };
+    auto unstaged = [&] { return s.gitOut(repo, {"diff", "--name-only"}); };
+    auto untracked = [&] { return s.gitOut(repo, {"ls-files", "--others", "--exclude-standard"}); };
+
+    // Untracked files only: enabled with Shift only.
+    s.write(repo, "new1.txt", "new\n");
+    GG_REQUIRE(statusHas(s, 0, 0, 1));
+    ctx->Yield(2);
+    GG_CHECK(disabledItem(s, kSquash));
+    // Nothing staged: all modified files; the untracked file stays.
+    s.write(repo, "f1.txt", "row 1\n");
+    GG_REQUIRE(statusHas(s, 0, 1, 1));
+    squash(false);
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"show", "HEAD:f1.txt"}), "row 1");
+    GG_CHECK_STR_EQ(untracked(), "new1.txt");
+    // Nothing staged, Shift: the untracked file too.
+    s.write(repo, "f1.txt", "row 2\n");
+    GG_REQUIRE(statusHas(s, 0, 1, 1));
+    squash(true);
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"show", "HEAD:new1.txt"}), "new");
+    GG_CHECK(s.statusPorcelain(repo).empty());
+    // Some staged: only the staged ones.
+    s.write(repo, "f1.txt", "row 3\n");
+    s.git(repo, {"add", "f1.txt"});
+    s.write(repo, "f2.txt", "row 3\n");
+    s.write(repo, "new2.txt", "new\n");
+    GG_REQUIRE(statusHas(s, 1, 1, 1));
+    squash(false);
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"show", "HEAD:f1.txt"}), "row 3");
+    GG_CHECK_STR_EQ(unstaged(), "f2.txt");
+    GG_CHECK_STR_EQ(untracked(), "new2.txt");
+    // Some staged, Shift: the staged ones and the untracked files.
+    s.write(repo, "f1.txt", "row 4\n");
+    s.git(repo, {"add", "f1.txt"});
+    GG_REQUIRE(statusHas(s, 1, 1, 1));
+    squash(true);
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"show", "HEAD:new2.txt"}), "new");
+    GG_CHECK_STR_EQ(unstaged(), "f2.txt");
+    GG_CHECK(untracked().empty());
+}
+
+GG_TEST("commit", "toolbar squash into a published HEAD asks first; Cancel changes nothing")
+{
+    const fs::path repo = s.fixture(Recipe::WithRemote);
+    s.git(repo, {"reset", "-q", "--hard", "origin/main"}); // HEAD is on the remote now
+    const std::string head = s.head(repo);
+    const std::string files = s.gitOut(repo, {"ls-files"});
+    s.write(repo, files.substr(0, files.find('\n')), "squashed\n");
+    GG_REQUIRE(s.openRepository(repo));
+    GG_REQUIRE(statusHas(s, 0, 1, 0));
+    ctx->Yield(2);
+    ctx->ItemClick(kSquash);
+    GG_REQUIRE(s.dialogOpen("Rewrite published history?"));
+    s.dialogButton("Rewrite published history?", "Cancel");
+    s.settle();
+    GG_CHECK_STR_EQ(s.head(repo), head);
+    GG_CHECK(s.gitOut(repo, {"diff", "--cached", "--name-only"}).empty());
+    ctx->ItemClick(kSquash);
+    GG_REQUIRE(s.dialogOpen("Rewrite published history?"));
+    s.dialogButton("Rewrite published history?", "Rewrite");
+    GG_CHECK(s.waitUntil([&] { return s.head(repo) != head; }));
+    s.settle();
+    GG_CHECK(s.statusPorcelain(repo).empty());
+}
+
+GG_TEST("commit", "Amend resolution: a resolved conflicted HEAD is confirmed from the toolbar; Undo restores it")
+{
+    const fs::path repo = s.fixture(Recipe::Conflicted2);
+    const std::string head = s.head(repo);
+    const std::string parent = s.revParse(repo, "HEAD~1");
+    const std::string resolved = "top\nx=3\nbottom\n";
+    GG_REQUIRE(s.openRepository(repo));
+    GG_REQUIRE(s.waitUntil([&] { return s.itemExists(kAmendResolution); }));
+    GG_CHECK(s.itemExists("//###Toolbar/###tb_head_conflict"));
+    GG_CHECK(disabledItem(s, kAmendResolution));
+    // One marker left behind: the file is not resolved.
+    s.write(repo, "conflict.txt", "top\nx=3\n>>>>>>> side 2\nbottom\n");
+    GG_REQUIRE(s.waitUntil([&] {
+        const auto st = s.session()->status();
+        return st && st->unstaged.size() == 1 && !st->unstaged[0].brokenMarkerLines.empty();
+    }));
+    ctx->Yield(2);
+    GG_CHECK(disabledItem(s, kAmendResolution));
+    s.write(repo, "conflict.txt", resolved);
+    s.write(repo, "other.txt", "changed\n");
+    GG_CHECK(s.waitUntil([&] { return !disabledItem(s, kAmendResolution); }));
+    ctx->ItemClick(kAmendResolution);
+    GG_CHECK(s.waitUntil([&] { return s.head(repo) != head; }));
+    s.settle();
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"show", "HEAD:conflict.txt"}), "top\nx=3\nbottom");
+    GG_CHECK_STR_EQ(s.revParse(repo, "HEAD~1"), parent);
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"diff", "--name-only"}), "other.txt");
+    GG_CHECK(s.waitUntil([&] { return !s.itemExists(kAmendResolution); }));
+    ctx->ItemClick("//###Toolbar/###tb_undo");
+    GG_CHECK(s.waitUntil([&] { return s.head(repo) == head; }));
+    s.settle();
+    GG_CHECK_STR_EQ(s.read(repo, "conflict.txt"), resolved);
+}
+
+GG_TEST("commit", "toolbar squash: a refusing hook leaves the index as it was")
+{
+    const fs::path repo = s.fixture(Recipe::Linear);
+    const std::string head = s.head(repo);
+    writeHook(s, repo, "pre-commit", "touch .git/hook-ran\nexit 1\n");
+    s.write(repo, "f1.txt", "staged\n");
+    s.git(repo, {"add", "f1.txt"});
+    s.write(repo, "f2.txt", "unstaged\n");
+    s.write(repo, "new.txt", "new\n");
+    GG_REQUIRE(s.openRepository(repo));
+    GG_REQUIRE(statusHas(s, 1, 1, 1));
+    ctx->KeyDown(ImGuiMod_Shift); // stages the untracked file before the commit
+    ctx->Yield(2);
+    ctx->ItemClick(kSquash);
+    ctx->KeyUp(ImGuiMod_Shift);
+    GG_CHECK(s.waitUntil([&] { return fs::exists(repo / ".git" / "hook-ran"); }));
+    s.settle();
+    GG_CHECK_STR_EQ(s.head(repo), head);
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"diff", "--cached", "--name-only"}), "f1.txt");
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"ls-files", "--others", "--exclude-standard"}), "new.txt");
+}
+
+GG_TEST("commit", "toolbar squash reads the index, not the status on screen")
+{
+    const fs::path repo = s.fixture(Recipe::Linear);
+    const std::string head = s.head(repo);
+    s.write(repo, "f1.txt", "staged\n");
+    s.write(repo, "f2.txt", "unstaged\n");
+    GG_REQUIRE(s.openRepository(repo));
+    GG_REQUIRE(statusHas(s, 0, 2, 0));
+    s.git(repo, {"add", "f1.txt"});
+    s.session()->actions().squashIntoHead(false); // no frame in between: the status is old
+    GG_CHECK(s.waitUntil([&] { return s.head(repo) != head; }));
+    s.settle();
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"show", "HEAD:f1.txt"}), "staged");
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"diff", "--name-only"}), "f2.txt");
+}
+
+GG_TEST("commit", "toolbar squash into a HEAD with an empty message")
+{
+    const fs::path repo = s.fixture(Recipe::Linear);
+    s.git(repo, {"commit", "-q", "--amend", "--allow-empty-message", "-m", ""});
+    const std::string head = s.head(repo);
+    s.write(repo, "f1.txt", "squashed\n");
+    GG_REQUIRE(s.openRepository(repo));
+    GG_REQUIRE(statusHas(s, 0, 1, 0));
+    ctx->Yield(2);
+    ctx->ItemClick(kSquash);
+    GG_CHECK(s.waitUntil([&] { return s.head(repo) != head; }));
+    s.settle();
+    GG_CHECK(headMessage(s, repo).empty());
+    GG_CHECK(s.statusPorcelain(repo).empty());
 }
 
 } // namespace ggtest
