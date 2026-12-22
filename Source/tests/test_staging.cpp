@@ -358,6 +358,28 @@ GG_TEST("staging", "discard all changes from the Working tree menu")
     s.settle();
 }
 
+#ifndef _WIN32 // Cancel kills only git on Windows: the sleeping tool stays alive
+GG_TEST("staging", "a cancelled merge tool leaves no temporary files in the repository")
+{
+    const fs::path repo = s.fixture(Recipe::MidMerge);
+    s.write(repo, "f.txt.orig", "user file\n");
+    const fs::path toolLog = s.fakeTool("merge-tool", "sleep 30\n");
+    s.git(repo, {"config", "merge.tool", "testtool"});
+    s.git(repo, {"config", "mergetool.testtool.cmd", "merge-tool \"$BASE\" \"$LOCAL\" \"$REMOTE\" \"$MERGED\""});
+    GG_REQUIRE(s.openRepository(repo));
+    GG_REQUIRE(s.waitUntil([&] { return s.itemExists(fileRef(s, "Conflicted", "f.txt").c_str()); }));
+    const std::string before = s.statusPorcelain(repo);
+    s.contextMenu(fileRef(s, "Conflicted", "f.txt").c_str(), "Resolve with merge tool");
+    GG_REQUIRE(s.waitUntil([&] { return !s.read(toolLog.parent_path(), toolLog.filename().string()).empty(); }));
+    GG_REQUIRE(s.waitUntil([&] { return s.itemExists("//###Toolbar/Cancel##tb_cancel"); }));
+    ctx->ItemClick("//###Toolbar/Cancel##tb_cancel");
+    GG_CHECK(s.waitUntil([&] { return s.session()->activities().empty(); }, 5.0f));
+    s.settle();
+    GG_CHECK_STR_EQ(s.statusPorcelain(repo), before);
+    GG_CHECK_STR_EQ(s.read(repo, "f.txt.orig"), "user file\n");
+}
+#endif
+
 GG_TEST("staging", "external editor, folder and diff tools")
 {
     const fs::path repo = s.fixture(Recipe::Linear);
