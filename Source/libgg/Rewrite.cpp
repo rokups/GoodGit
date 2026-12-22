@@ -1279,7 +1279,22 @@ bool Rewriter::apply(const Plan& plan, Result& result, std::string& error, const
         return false;
     };
     if (headMoved && plan.keepWorktree) {
-        const RunResult r = git(m->cwd, {"read-tree", result.headAfter + "^{tree}"});
+        // Only the paths that HEAD changes get a new index entry, so other staged files stay staged.
+        // The raw record is ":<mode> <mode> <id> <id> <status>\0<path>\0"; mode 0 removes the path.
+        RunResult r = git(m->cwd, {"diff-tree", "-r", "-z", "--no-renames", result.headBefore, result.headAfter});
+        if (!r.ok())
+            return failAndRollback(r);
+        std::string entries;
+        for (size_t at = 0; at < r.out.size();) {
+            const size_t meta = r.out.find('\0', at);
+            const size_t end = r.out.find('\0', meta + 1);
+            std::istringstream fields(r.out.substr(at, meta - at));
+            std::string oldMode, mode, oldId, id;
+            fields >> oldMode >> mode >> oldId >> id;
+            entries += mode + " " + id + "\t" + r.out.substr(meta + 1, end - meta); // with the NUL
+            at = end + 1;
+        }
+        r = git(m->cwd, {"update-index", "-z", "--index-info"}, entries);
         if (!r.ok())
             return failAndRollback(r);
         git(m->cwd, {"update-index", "-q", "--refresh"});

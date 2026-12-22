@@ -650,6 +650,49 @@ GG_TEST("dnd", "files onto a commit: a commit's files into its parent; working t
     GG_CHECK(s.statusPorcelain(r.path).empty());
 }
 
+GG_TEST("dnd", "files onto a commit: absorb into a commit that does not add the file (GG-167)")
+{
+    const fs::path repo = s.fixture(Recipe::Empty);
+    s.commitFile(repo, "Test_A", "a1\na2\na3\n", "A");
+    s.commitFile(repo, "Test_B", "b1\n", "B");
+    GG_REQUIRE(s.openRepository(repo));
+    auto absorbOnto = [&](const std::string& file, const std::string& onto) {
+        ctx->ItemClick("//History/**/###row_wt");
+        const std::string row = s.child("//Changes", "##files") + "/Unstaged/" + file + "/###file_" + file;
+        GG_REQUIRE(s.waitUntil([&] { return s.itemExists(row.c_str()); }));
+        const std::string tip = s.revParse(repo, "main");
+        drag(s, row, rowRef(onto));
+        GG_CHECK(changedFrom(s, repo, tip));
+    };
+    // B is HEAD.
+    s.write(repo, "Test_A", "a1\nchanged\na3\n");
+    absorbOnto("Test_A", s.revParse(repo, "HEAD"));
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"show", "HEAD:Test_A"}), "a1\nchanged\na3");
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"show", "HEAD~1:Test_A"}), "a1\na2\na3");
+    GG_CHECK(s.statusPorcelain(repo).empty());
+    // B is not HEAD.
+    s.commitFile(repo, "Test_C", "c1\n", "C");
+    s.write(repo, "Test_A", "a1\nchanged\nmore\n");
+    absorbOnto("Test_A", s.revParse(repo, "HEAD~1"));
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"show", "HEAD~1:Test_A"}), "a1\nchanged\nmore");
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"log", "--format=%s"}), "C\nB\nA");
+    GG_CHECK(s.statusPorcelain(repo).empty());
+    // Other files stay staged, a partly staged one too; the dropped file may be partly staged itself.
+    s.write(repo, "Test_C", "staged\n");
+    s.git(repo, {"add", "Test_C"});
+    s.write(repo, "Test_C", "unstaged\n");
+    s.write(repo, "new", "n\n");
+    s.git(repo, {"add", "new"});
+    s.write(repo, "Test_A", "half\n");
+    s.git(repo, {"add", "Test_A"});
+    s.write(repo, "Test_A", "whole\n");
+    absorbOnto("Test_A", s.revParse(repo, "HEAD~1"));
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"show", ":Test_C"}), "staged");
+    GG_CHECK_STR_EQ(s.read(repo, "Test_C"), "unstaged\n");
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"diff", "--cached", "--name-only"}), "Test_C\nnew");
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"diff", "--name-only"}), "Test_C");
+}
+
 GG_TEST("dnd", "the chooser's choices and Escape; a commit's files onto its child, HEAD or elsewhere; a commit onto itself")
 {
     const Chain r = makeChain(s);
