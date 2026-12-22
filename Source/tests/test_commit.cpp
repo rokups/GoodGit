@@ -712,6 +712,36 @@ GG_TEST("commit", "Change information: the message field's Word wrap option wrap
     GG_CHECK(s.app.settings().data().infoWrapMessage);
 }
 
+GG_TEST("commit", "Change information: a message field that fits all lines has no scrollbar")
+{
+    const fs::path repo = s.fixture(Recipe::Linear);
+    s.git(repo, {"commit", "--allow-empty", "-q", "-m", "1\n2\n3\n4\n5\n6"}); // git adds a final newline
+    GG_REQUIRE(s.openRepository(repo));
+    ctx->ItemClick(("//History/**/###row_" + s.revParse(repo, "HEAD")).c_str());
+    GG_REQUIRE(s.waitUntil([&] { return s.itemExists("//Change information/##message"); }));
+    const std::string field = "//Change information/##message";
+    auto child = [&] {
+        const ImGuiID id = ctx->GetID(field.c_str());
+        for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+            if (w->ChildId == id)
+                return w;
+        return static_cast<ImGuiWindow*>(nullptr);
+    };
+    for (int lines : {7, 6, 5}) { // only 5 lines are too few for the 6 lines of the message
+        s.app.settings().data().infoMessageLines = lines;
+        ctx->Yield(3);
+        GG_REQUIRE(child() != nullptr);
+        GG_CHECK_EQ(child()->ScrollbarY, lines < 6);
+        ctx->ItemClick(field.c_str());
+        ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_End);
+        ctx->Yield(3);
+        GG_CHECK_EQ(child()->ScrollbarY, lines < 6);
+        ctx->ItemClick("//History/**/###row_wt");
+        ctx->ItemClick(("//History/**/###row_" + s.revParse(repo, "HEAD")).c_str());
+        GG_REQUIRE(s.waitUntil([&] { return s.itemExists(field.c_str()); }));
+    }
+}
+
 GG_TEST("commit", "Change information: the sizer below the message field resizes it by whole lines and persists")
 {
     const fs::path repo = s.fixture(Recipe::Linear);
