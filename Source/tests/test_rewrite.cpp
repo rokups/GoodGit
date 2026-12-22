@@ -111,8 +111,11 @@ bool applyReword(Scenario& s, const fs::path& repo, bool keepWorktree, std::stri
     const std::string target = s.revParse(repo, "HEAD~2");
     gg::rewrite::Plan plan = gg::rewrite::replayPlan(r.get(), {target});
     for (auto& step : plan.steps)
-        if (step.source == target)
+        if (step.source == target) {
             step.message = "Reworded\n";
+            if (keepWorktree) // the index step only runs for a path that HEAD changes
+                step.setFiles.emplace_back("added.txt", "added\n");
+        }
     plan.reflogMessage = "test: reword";
     plan.keepWorktree = keepWorktree;
     gg::rewrite::Rewriter rewriter(repo);
