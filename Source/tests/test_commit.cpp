@@ -1006,6 +1006,44 @@ GG_TEST("commit", "Amend resolution: a resolved conflicted HEAD is confirmed fro
     GG_CHECK_STR_EQ(s.read(repo, "conflict.txt"), resolved);
 }
 
+GG_TEST("commit", "toolbar squash: a refusing hook leaves the index as it was")
+{
+    const fs::path repo = s.fixture(Recipe::Linear);
+    const std::string head = s.head(repo);
+    writeHook(s, repo, "pre-commit", "touch .git/hook-ran\nexit 1\n");
+    s.write(repo, "f1.txt", "staged\n");
+    s.git(repo, {"add", "f1.txt"});
+    s.write(repo, "f2.txt", "unstaged\n");
+    s.write(repo, "new.txt", "new\n");
+    GG_REQUIRE(s.openRepository(repo));
+    GG_REQUIRE(statusHas(s, 1, 1, 1));
+    ctx->KeyDown(ImGuiMod_Shift); // stages the untracked file before the commit
+    ctx->Yield(2);
+    ctx->ItemClick(kSquash);
+    ctx->KeyUp(ImGuiMod_Shift);
+    GG_CHECK(s.waitUntil([&] { return fs::exists(repo / ".git" / "hook-ran"); }));
+    s.settle();
+    GG_CHECK_STR_EQ(s.head(repo), head);
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"diff", "--cached", "--name-only"}), "f1.txt");
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"ls-files", "--others", "--exclude-standard"}), "new.txt");
+}
+
+GG_TEST("commit", "toolbar squash reads the index, not the status on screen")
+{
+    const fs::path repo = s.fixture(Recipe::Linear);
+    const std::string head = s.head(repo);
+    s.write(repo, "f1.txt", "staged\n");
+    s.write(repo, "f2.txt", "unstaged\n");
+    GG_REQUIRE(s.openRepository(repo));
+    GG_REQUIRE(statusHas(s, 0, 2, 0));
+    s.git(repo, {"add", "f1.txt"});
+    s.session()->actions().squashIntoHead(false); // no frame in between: the status is old
+    GG_CHECK(s.waitUntil([&] { return s.head(repo) != head; }));
+    s.settle();
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"show", "HEAD:f1.txt"}), "staged");
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"diff", "--name-only"}), "f2.txt");
+}
+
 GG_TEST("commit", "toolbar squash into a HEAD with an empty message")
 {
     const fs::path repo = s.fixture(Recipe::Linear);

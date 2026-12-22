@@ -112,10 +112,11 @@ public:
     // Commits only the unstaged and untracked changes; the staged ones stay staged.
     void commitWorktree(const std::string& message, Callback done = {});
     // Amends HEAD. Rewriting commits that are already on a remote asks first ("Rewrite published
-    // history?"); `declined` runs when that is cancelled. `stage`: a git command that stages files
-    // first, in the same operation.
+    // history?"); `declined` runs when that is cancelled. `stage`: stages files first, in the same
+    // operation; a failed amend puts the index back.
+    using StageStep = std::function<void(core::MutationContext&)>;
     void amend(const std::string& message, bool noVerify, bool messageOnly, Callback done = {},
-        std::function<void()> declined = {}, std::vector<std::string> stage = {});
+        std::function<void()> declined = {}, StageStep stage = {});
     // Amends HEAD with the staged changes; with nothing staged, with all modified files.
     // `untracked`: the untracked files too.
     void squashIntoHead(bool untracked);
@@ -366,8 +367,7 @@ private:
     void rewriteStart(const std::string& label, PlanBuilder build, Callback done, bool autostash, bool offerScope,
         std::string follow = {});
     void rewritePrepare(const std::shared_ptr<RewriteState>& state);
-    void amendNow(const std::string& message, bool noVerify, bool messageOnly, Callback done,
-        std::vector<std::string> stage);
+    void amendNow(const std::string& message, bool noVerify, bool messageOnly, Callback done, StageStep stage);
     void rewriteDecide(const std::shared_ptr<RewriteState>& state);
     void rewriteApply(const std::shared_ptr<RewriteState>& state);
 

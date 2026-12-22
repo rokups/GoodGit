@@ -440,7 +440,7 @@ fs::path editSessionFile(MutationContext& ctx)
 } // namespace
 
 void Actions::amend(const std::string& message, bool noVerify, bool messageOnly, Callback done,
-    std::function<void()> declined, std::vector<std::string> stage)
+    std::function<void()> declined, StageStep stage)
 {
     // Like every rewrite: what would be rewritten (HEAD and its descendants) and is already on a
     // remote is found first (in memory, nothing written), and asked about.
@@ -495,19 +495,20 @@ void dropAmendedKeep(MutationContext& ctx, const std::string& before)
 
 void Actions::squashIntoHead(bool untracked)
 {
-    const auto st = m_session.status();
-    if (!st)
-        return;
-    std::vector<std::string> stage;
-    if (st->staged.empty()) {
-        stage = {"add", untracked ? "-A" : "-u"};
-    } else if (untracked && !st->untracked.empty()) {
-        std::vector<std::string> paths;
-        for (const auto& e : st->untracked)
-            paths.push_back(e.path);
-        stage = withPaths({"add", "-A"}, paths);
-    }
-    amend({}, false, false, {}, {}, std::move(stage));
+    // The status on screen can be old: the mutation reads the index itself.
+    amend({}, false, false, {}, {}, [untracked](MutationContext& ctx) {
+        if (ctx.gitMayFail({"diff", "--cached", "--quiet"}).ok()) {
+            ctx.git({"add", untracked ? "-A" : "-u"});
+        } else if (untracked) {
+            std::istringstream out(ctx.git({"ls-files", "-z", "--others", "--exclude-standard"}).out);
+            std::vector<std::string> paths;
+            for (std::string path; std::getline(out, path, '\0');)
+                paths.push_back(path);
+            // An `add -A` with no path stages every file.
+            if (!paths.empty())
+                ctx.git(withPaths({"add", "-A"}, paths));
+        }
+    });
 }
 
 void Actions::amendResolution()
@@ -520,11 +521,13 @@ void Actions::amendResolution()
         if (std::find(st->headConflicts.begin(), st->headConflicts.end(), e.path) != st->headConflicts.end())
             paths.push_back(e.path);
     // An `add -A` with no path stages every file.
-    amend({}, false, false, {}, {}, paths.empty() ? paths : withPaths({"add", "-A"}, paths));
+    StageStep stage;
+    if (!paths.empty())
+        stage = [args = withPaths({"add", "-A"}, paths)](MutationContext& ctx) { ctx.git(args); };
+    amend({}, false, false, {}, {}, std::move(stage));
 }
 
-void Actions::amendNow(const std::string& message, bool noVerify, bool messageOnly, Callback done,
-    std::vector<std::string> stage)
+void Actions::amendNow(const std::string& message, bool noVerify, bool messageOnly, Callback done, StageStep stage)
 {
     const std::string label = messageOnly ? "reword HEAD" : "amend";
     if (!done)
@@ -549,8 +552,19 @@ void Actions::amendNow(const std::string& message, bool noVerify, bool messageOn
             if (noVerify)
                 args.emplace_back("--no-verify");
             const std::string before = gg::trim(ctx.git({"rev-parse", "HEAD"}).out);
-            if (!stage.empty())
-                ctx.git(stage);
+            if (stage) {
+                // write-tree fails with unmerged entries: then there is no tree to put back.
+                const auto index = ctx.gitMayFail({"write-tree"});
+                if (index.ok())
+                    ctx.rollback.push_back([before, tree = gg::trim(index.out)](MutationContext& c) {
+                        // After a new commit, the old index shows its changes as reverted.
+                        if (gg::trim(c.gitMayFail({"rev-parse", "HEAD"}).out) != before)
+                            return std::string();
+                        const auto r = c.gitMayFail({"read-tree", tree});
+                        return r.ok() ? std::string() : r.message();
+                    });
+                stage(ctx);
+            }
             // Descendants of the amended commit (an edited commit in the middle of a stack, a
             // conflicted commit, …) are restacked onto it, all or nothing: the restack is first
             // computed in memory with the index as the new tree, so one that cannot be done

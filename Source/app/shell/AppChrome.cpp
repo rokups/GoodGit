@@ -659,7 +659,7 @@ void App::drawStateBadge()
         ImGui::BeginDisabled(!s.actions().busy().empty() || unresolved > 0 || nativeConflicts(s));
         if (smallButton(ICON_MS_CHECK_CIRCLE, "Amend resolution##tb_amend_resolution"))
             s.actions().amendResolution();
-        if (itemHoveredForTooltip()) {
+        if (itemHoveredForTooltip(ImGuiHoveredFlags_AllowWhenDisabled)) {
             if (unresolved > 0)
                 tooltip("HEAD has %zu unresolved conflicted file(s): resolve them, then amend HEAD", unresolved);
             else

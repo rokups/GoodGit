@@ -1137,7 +1137,7 @@ void addFirstClassConflicts(git_repository* repo, StatusResult& status, void* co
     status.headConflicts.assign(headConflicted.begin(), headConflicted.end());
 }
 
-// ---- Diff--------------------------------------------------------------------------------------
+// ---- Diff --------------------------------------------------------------------------------------
 
 namespace {
 
