@@ -45,6 +45,12 @@ std::vector<std::string> withPaths(std::vector<std::string> args, const std::vec
     return args;
 }
 
+// A cancelled `git mergetool` does not delete its temporary files. Keep them out of the working tree.
+static std::vector<std::string> mergeToolArgs(const std::string& path)
+{
+    return withPaths({"-c", "mergetool.writeToTemp=true", "mergetool", "-y"}, {path});
+}
+
 // Git rejects a batched update-ref with the same ref twice. Keeps the first of each name.
 static std::string deleteCommands(const std::vector<std::string>& refs, const std::string& prefix)
 {
@@ -688,7 +694,7 @@ void Actions::mergeToolFirstClass(const std::string& path, int pair)
             input += mode + " " + blob(m.adds[static_cast<size_t>(pair)]) + " 2\t" + path + "\n";
             input += mode + " " + blob(m.adds[static_cast<size_t>(pair) + 1]) + " 3\t" + path + "\n";
             ctx.git({"update-index", "--index-info"}, input);
-            const auto r = ctx.gitMayFail(withPaths({"mergetool", "-y"}, {path}));
+            const auto r = ctx.gitMayFail(mergeToolArgs(path));
             if (!r.ok()) {
                 ctx.gitMayFail({"reset", "-q", "--", path});
                 if (n > 2) {
@@ -2691,7 +2697,7 @@ void Actions::externalDiff(const std::string& path, const std::vector<std::strin
 
 void Actions::mergeTool(const std::string& path)
 {
-    const auto id = run("merge tool " + path, [path](MutationContext& ctx) { ctx.git(withPaths({"mergetool", "-y"}, {path})); }, {}, true,
+    const auto id = run("merge tool " + path, [path](MutationContext& ctx) { ctx.git(mergeToolArgs(path)); }, {}, true,
         false);
     m_networkRuns.erase(id);
 }
