@@ -1068,7 +1068,8 @@ void addFirstClassConflicts(git_repository* repo, StatusResult& status, void* co
         headTree = commitTree(headCommit.get());
         for (const auto& f : gg::conflicts::commitConflicts(repo, head, cache)) {
             headConflicted.insert(f.path);
-            if (!changed.count(f.path))
+            // A path with index stages has its entry already: a second one gives two rows with one ID.
+            if (!changed.count(f.path) && !native.count(f.path))
                 found[f.path] = f.sides;
         }
     }
