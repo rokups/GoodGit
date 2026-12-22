@@ -1442,6 +1442,7 @@ GG_TEST("dnd", "a tag that is not pushed moves at once with a drop on a commit; 
     s.settle();
     ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_Z);
     GG_CHECK(s.waitUntil([&] { return s.revParse(r.path, "v1^{commit}") == r.c[1]; }));
+    s.settle(); // the ref is back before Undo ends, and a drop is refused while a task runs
     // An annotated tag stays annotated and keeps its message.
     drag(s, badgeRef(r.c[1], "v2"), rowRef(r.c[2]));
     GG_CHECK(s.waitUntil([&] { return s.revParse(r.path, "v2^{commit}") == r.c[2]; }));
