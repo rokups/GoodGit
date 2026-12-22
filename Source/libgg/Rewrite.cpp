@@ -1281,7 +1281,7 @@ bool Rewriter::apply(const Plan& plan, Result& result, std::string& error, const
     if (headMoved && plan.keepWorktree) {
         // Only the paths that HEAD changes get a new index entry, so other staged files stay staged.
         // The raw record is ":<mode> <mode> <id> <id> <status>\0<path>\0"; mode 0 removes the path.
-        RunResult r = git(m->cwd, {"diff-tree", "-r", "-z", "--no-renames", result.headBefore, result.headAfter});
+        RunResult r = git(m->cwd, {"diff-tree", "-r", "-z", "--no-renames", "--ignore-submodules=none", result.headBefore, result.headAfter});
         if (!r.ok())
             return failAndRollback(r);
         std::string entries;
