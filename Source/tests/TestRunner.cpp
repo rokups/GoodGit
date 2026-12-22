@@ -12,6 +12,7 @@
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_video.h>
+#include <imgui_internal.h>
 #include <imgui_te_engine.h>
 #include <imgui_te_internal.h>
 #include <imgui_te_utils.h>
@@ -401,12 +402,26 @@ void runTest(ImGuiTestContext* ctx, const TestInfo& info)
     g_current = &info;
     // An exception fails this test (the rest of the run goes on) instead of ending the process.
     g_testStep = "body";
+    // A test that hovers two items with one ID fails: Dear ImGui shows its warning to the user there.
+    ImGuiID conflictingId = 0;
+    ImGuiContextHook conflictHook;
+    conflictHook.Type = ImGuiContextHookType_NewFramePost;
+    conflictHook.UserData = &conflictingId;
+    conflictHook.Callback = [](ImGuiContext* g, ImGuiContextHook* hook) {
+        if (g->DebugDrawIdConflictsId != 0)
+            *static_cast<ImGuiID*>(hook->UserData) = g->DebugDrawIdConflictsId;
+    };
+    const ImGuiID hookId = ImGui::AddContextHook(ctx->UiContext, &conflictHook);
     try {
         info.body(ctx, scenario);
     } catch (const std::exception& e) {
         ctx->LogError("uncaught exception: %s", e.what());
         IM_CHECK_NO_RET(false);
     }
+    ImGui::RemoveContextHook(ctx->UiContext, hookId);
+    if (conflictingId != 0)
+        ctx->LogError("conflicting ImGui ID 0x%08X was hovered", conflictingId);
+    IM_CHECK_NO_RET(conflictingId == 0);
     g_current = nullptr;
 
     g_testStep = "fsck";

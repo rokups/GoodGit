@@ -274,6 +274,7 @@ GG_TEST("edges", "plain git keeps first-class conflicts: rebase, cherry-pick, am
     GG_REQUIRE(s.openRepository(m));
     const std::string row = s.child("//Changes", "##files") + "/Conflicted/f.txt/###file_f.txt";
     GG_REQUIRE(s.waitUntil([&] { return s.itemExists(row.c_str()); }));
+    GG_CHECK_EQ(s.session()->status()->conflicted.size(), 1u);
     GG_CHECK(!s.session()->status()->conflicted.empty() && !s.session()->status()->conflicted.front().firstClass);
     s.contextMenu(row.c_str(), "Take ours");
     GG_CHECK(s.waitUntil([&] { return s.gitOut(m, {"ls-files", "-u"}).empty(); }));
