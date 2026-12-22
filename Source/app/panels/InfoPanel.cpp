@@ -42,7 +42,7 @@ void messageField(Session& session, const char* id, std::string* text, ImGuiInpu
     ImGui::InputTextMultiline(id, text, ImVec2(-1, height), flags);
     if (ImGui::IsItemDeactivated())
         text->resize(withoutFinalNewlines(*text).size());
-    if(beginContextMenu((std::string(id) + "_menu").c_str())) {
+    if (beginContextMenu((std::string(id) + "_menu").c_str())) {
         if (menuItem(nullptr, "Word wrap", nullptr, &wrap)) {
             session.app().settings().data().infoWrapMessage = wrap;
             Settings::markViewDirty();
