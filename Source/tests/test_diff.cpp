@@ -1044,11 +1044,13 @@ GG_TEST("diff", "a single-file query on the large repository is quick")
     s.write(repo, "dir000/file00000.txt", "modified\n");
     s.write(repo, "dir000/new-file.txt", "new\n");
     ggui::core::DiffPtr one, added, whole;
-    // The first query reads the index and warms the file cache; the second is the one that counts.
+    // The first query reads the index and warms the file cache.
     readOne(repo, DiffKind::Unstaged, "dir000/file00000.txt");
-    const long long modifiedMs = millis([&] { one = readOne(repo, DiffKind::Unstaged, "dir000/file00000.txt"); });
-    const long long addedMs = millis([&] { added = readOne(repo, DiffKind::Unstaged, "dir000/new-file.txt"); });
-    const long long wholeMs = millis([&] { whole = readOne(repo, DiffKind::Unstaged); });
+    // The best of three: one pause of a shared CI runner is longer than the time to measure.
+    const auto best = [](auto&& fn) { return std::min({millis(fn), millis(fn), millis(fn)}); };
+    const long long modifiedMs = best([&] { one = readOne(repo, DiffKind::Unstaged, "dir000/file00000.txt"); });
+    const long long addedMs = best([&] { added = readOne(repo, DiffKind::Unstaged, "dir000/new-file.txt"); });
+    const long long wholeMs = best([&] { whole = readOne(repo, DiffKind::Unstaged); });
     spdlog::info("large repository, single-file diff: modified {} ms, untracked {} ms; whole tree {} ms", modifiedMs,
         addedMs, wholeMs);
     GG_CHECK_EQ(one->files.size(), static_cast<size_t>(1));
