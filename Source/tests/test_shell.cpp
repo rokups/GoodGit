@@ -2253,7 +2253,12 @@ GG_TEST("shell", "two ggui processes: a save keeps the repositories that the oth
     using namespace ggui;
     const fs::path dir = s.root() / "prefs-shared";
     fs::create_directories(dir);
-    std::ofstream(dir / "settings.json", std::ios::binary) << R"({"recent":["/old"],"repositories":[{"path":"/old"}]})";
+    // (On Windows the stored form has a drive.)
+    const std::string old = normalizeRepoPath("/old"), fromA = normalizeRepoPath("/from-a"), fromB = normalizeRepoPath("/from-b");
+    nlohmann::json stored;
+    stored["recent"][0] = old;
+    stored["repositories"][0]["path"] = old;
+    std::ofstream(dir / "settings.json", std::ios::binary) << stored.dump();
     AsyncIo ioA, ioB;
     Settings a(ioA), b(ioB);
     const auto finish = [](AsyncIo& io) {
@@ -2266,19 +2271,19 @@ GG_TEST("shell", "two ggui processes: a save keeps the repositories that the oth
     setEnv("GGUI_PREF_PATH", (s.root() / "prefs").string());
     finish(ioA);
     finish(ioB);
-    a.addRepository("/from-a");
-    a.addRecent("/from-a");
+    a.addRepository(fromA);
+    a.addRecent(fromA);
     finish(ioA);
-    b.addRepository("/from-b");
-    b.addRecent("/from-b");
-    b.removeRepository("/old");
+    b.addRepository(fromB);
+    b.addRecent(fromB);
+    b.removeRepository(old);
     finish(ioB);
     const SettingsData d = fromJson(nlohmann::json::parse(s.read(dir, "settings.json")));
     std::set<std::string> paths;
     for (const auto& e : d.repositories)
         paths.insert(e.path);
-    GG_CHECK(paths == (std::set<std::string>{"/from-a", "/from-b"}));
-    GG_CHECK(std::set<std::string>(d.recent.begin(), d.recent.end()) == (std::set<std::string>{"/from-a", "/from-b", "/old"}));
+    GG_CHECK(paths == (std::set<std::string>{fromA, fromB}));
+    GG_CHECK(std::set<std::string>(d.recent.begin(), d.recent.end()) == (std::set<std::string>{fromA, fromB, old}));
 }
 
 } // namespace ggtest
