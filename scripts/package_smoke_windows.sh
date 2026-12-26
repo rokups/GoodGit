@@ -24,7 +24,13 @@ bad() { printf '  FAIL  %s\n' "$*"; fail=1; }
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-if command -v unzip >/dev/null; then unzip -q "$zip" -d "$tmp"; else tar -xf "$zip" -C "$tmp"; fi
+# (Git Bash can have no unzip, and its tar reads no ZIP.)
+if command -v unzip >/dev/null; then
+    unzip -q "$zip" -d "$tmp"
+else
+    zip=$(cd "$(dirname "$zip")" && pwd)/$(basename "$zip")
+    (cd "$tmp" && cmake -E tar xf "$zip")
+fi
 dir=$(find "$tmp" -mindepth 1 -maxdepth 1 -type d | head -1)
 echo "== $(basename "$zip") ($(du -h "$zip" | cut -f1))"
 
