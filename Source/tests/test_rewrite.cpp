@@ -1718,6 +1718,12 @@ GG_TEST("rewrite", "a replayed commit in another encoding keeps its text")
     const std::string parent = s.head(repo);
     s.git(repo, {"-c", "i18n.commitEncoding=ISO-8859-1", "commit", "-q", "--allow-empty", "-F", "-"}, "caf\xe9\n");
     GG_CHECK_STR_EQ(info(s, repo, "HEAD", "%s"), "caf\xc3\xa9");
+    // A new commit has UTF-8 bytes, so it must not get the header of the configured encoding.
+    s.git(repo, {"config", "i18n.commitEncoding", "ISO-8859-1"});
+    s.git(repo, {"config", "i18n.logOutputEncoding", "UTF-8"});
+    GG_CHECK(s.gitgg(repo, {"new", "-m", "th\xc3\xa9"}).ok());
+    GG_CHECK_STR_EQ(info(s, repo, "HEAD", "%s"), "th\xc3\xa9");
+    s.git(repo, {"reset", "-q", "--hard", "HEAD~1"});
     rewordNow(s, repo, parent);
     GG_CHECK_STR_EQ(info(s, repo, "HEAD~1", "%s"), "Reworded");
     GG_CHECK_STR_EQ(info(s, repo, "HEAD", "%s"), "caf\xc3\xa9");

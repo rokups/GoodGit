@@ -60,7 +60,7 @@ NewCommitResult newCommit(git_repository* repo, const NewCommitOptions& options)
     }
 
     // Git makes the commit: it finds the identity, and commit-tree signs only when told to.
-    std::vector<std::string> args{"commit-tree"};
+    std::vector<std::string> args{"-c", "i18n.commitEncoding=UTF-8", "commit-tree"};
     if (signsCommits(repo))
         args.emplace_back("-S");
     for (const auto& p : parents) {

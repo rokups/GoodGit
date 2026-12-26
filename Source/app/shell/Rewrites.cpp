@@ -1438,9 +1438,7 @@ namespace ggui {
 void Actions::restoreWorktree(const std::string& from, const std::vector<std::string>& paths)
 {
     run("restore " + std::to_string(paths.size()) + " path(s) from " + from, [from, paths](MutationContext& ctx) {
-        std::vector<std::string> args{"restore", "--source=" + from, "--staged", "--worktree", "--"};
-        args.insert(args.end(), paths.begin(), paths.end());
-        ctx.git(args);
+        gitWithPaths(ctx, {"restore", "--source=" + from, "--staged", "--worktree"}, paths);
         ctx.worktreeFollowsIndex = true;
     });
 }

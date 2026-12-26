@@ -388,7 +388,7 @@ void rebaseStep(core::MutationContext& ctx, std::vector<std::string> args);
 void dropAmendedKeep(core::MutationContext& ctx, const std::string& before);
 
 // Runs `git <args>` on exactly these paths (no patterns). The paths go through stdin: a command line with
-// many paths is too long for Windows. `paths` must not be empty.
+// many paths is too long for Windows. An empty list does nothing.
 void gitWithPaths(core::MutationContext& ctx, std::vector<std::string> args, const std::vector<std::string>& paths);
 // `git clean -f` on exactly these paths, in batches (clean reads no paths from stdin).
 void cleanPaths(core::MutationContext& ctx, const std::vector<std::string>& paths);

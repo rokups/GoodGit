@@ -52,6 +52,8 @@ static std::vector<std::string> withPath(std::vector<std::string> args, const st
 
 void gitWithPaths(MutationContext& ctx, std::vector<std::string> args, const std::vector<std::string>& paths)
 {
+    if (paths.empty())
+        return; // without a path git acts on all files
     args.emplace_back("--pathspec-from-file=-");
     args.emplace_back("--pathspec-file-nul");
     std::string input;
@@ -429,7 +431,7 @@ void Actions::commitWorktree(const std::string& message, Callback done)
                         r.err};
             }
             if (!untracked.empty())
-                ctx.git({"add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"}, untracked);
+                ctx.git({"--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"}, untracked);
             ctx.git({"commit", "-q", "-F", "-"}, message);
             const std::string newHead = gg::trim(ctx.git({"rev-parse", "HEAD"}).out);
             useIndex(indexB);

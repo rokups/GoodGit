@@ -525,6 +525,31 @@ GG_TEST("staging", "a file name with pattern characters means only that file")
     GG_CHECK(fs::exists(repo / "u1.txt"));
 }
 
+GG_TEST("staging", "restore and commit of the working tree: a file name with pattern characters means only that file")
+{
+    const fs::path repo = s.fixture(Recipe::Empty);
+    s.commitFile(repo, "a[1].txt", "one\n", "One");
+    s.commitFile(repo, "a1.txt", "one\n", "Two");
+    s.commitFile(repo, "a[1].txt", "two\n", "Three");
+    s.write(repo, "a1.txt", "local\n");
+    GG_REQUIRE(s.openRepository(repo));
+    auto& actions = s.session()->actions();
+    actions.restoreWorktree(s.revParse(repo, "HEAD~1"), {"a[1].txt"});
+    s.settle();
+    GG_CHECK_STR_EQ(s.read(repo, "a[1].txt"), "one\n");
+    GG_CHECK_STR_EQ(s.read(repo, "a1.txt"), "local\n");
+    // a1.txt stays staged and out of the commit; only the untracked b[1].txt goes in.
+    s.git(repo, {"checkout", "-q", "HEAD", "--", "."});
+    s.commitFile(repo, "b1.txt", "one\n", "Four");
+    s.write(repo, "b1.txt", "staged\n");
+    s.git(repo, {"add", "b1.txt"});
+    s.write(repo, "b[1].txt", "new\n");
+    actions.commitWorktree("Only the new file");
+    s.settle();
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"show", "--format=%s", "--name-only", "HEAD"}), "Only the new file\n\nb[1].txt");
+    GG_CHECK_STR_EQ(xy(s, repo, "b1.txt"), "M.");
+}
+
 GG_TEST("staging", "unstage works before the first commit, also when the file changed after the stage")
 {
     const fs::path repo = s.fixture(Recipe::Empty);

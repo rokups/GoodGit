@@ -465,7 +465,7 @@ struct GroupRefs {
     // Only for a long list: a leaf far outside the view takes its place without being drawn. `skipRow` does the
     // bookkeeping of the row; it returns false for a row that must be drawn.
     std::function<bool(size_t)> skipRow = {};
-    mutable float rowHeight = 0.0f; // of a leaf, from the first one drawn
+    mutable float rowHeight = 0.0f; // of a leaf, from the first one drawn that has no child rows
 };
 
 // Lists up to this length draw every row.
@@ -527,8 +527,9 @@ void drawTree(const std::vector<NameTree::Entry>& entries, const std::string& id
                 ImGui::Dummy(ImVec2(0.0f, groupRefs->rowHeight - ImGui::GetStyle().ItemSpacing.y));
             } else {
                 leaf(e.item, e.label);
-                if (groupRefs && groupRefs->rowHeight == 0.0f)
-                    groupRefs->rowHeight = ImGui::GetCursorScreenPos().y - top;
+                const float height = ImGui::GetCursorScreenPos().y - top;
+                if (groupRefs && groupRefs->rowHeight == 0.0f && height < 2.0f * ImGui::GetTextLineHeightWithSpacing())
+                    groupRefs->rowHeight = height;
             }
             treeLeafEnd(place);
             continue;
