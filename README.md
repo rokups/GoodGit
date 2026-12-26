@@ -26,7 +26,8 @@ small `git gg` command-line companion.
 
 ## Why ggui
 
-- **Conflicts are first-class.** A rebase or merge never stops halfway: conflicting commits are
+- **Conflicts can be first-class** (experimental, off by default: Settings > Git, or
+  `gg.firstClassConflicts`). A rebase or merge then never stops halfway: conflicting commits are
   created anyway, with self-describing conflict markers in the file content and no hidden
   metadata. Conflicted commits are marked in the graph, and you resolve them whenever you like,
   as ordinary edits. Pushing a conflicted commit is always refused.

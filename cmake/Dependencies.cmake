@@ -159,10 +159,8 @@ function(ggui_download url dest sha256)
     message(FATAL_ERROR "Download of ${url} failed: ${st}")
 endfunction()
 function(ggui_fetch_font out url sha256)
-    set(dest ${GGUI_FONT_DIR}/${out})
-    if(NOT EXISTS ${dest})
-        ggui_download(${url} ${dest} ${sha256})
-    endif()
+    # (No download when the file already has the hash.)
+    ggui_download(${url} ${GGUI_FONT_DIR}/${out} ${sha256})
 endfunction()
 ggui_fetch_font(MaterialSymbolsOutlined.ttf
     "https://raw.githubusercontent.com/google/material-design-icons/bd8cb85bd4bad964fe6918f79665bb40c3a8efef/variablefont/MaterialSymbolsOutlined%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf"
@@ -170,7 +168,11 @@ ggui_fetch_font(MaterialSymbolsOutlined.ttf
 ggui_fetch_font(NotoSansMono.ttf
     "https://raw.githubusercontent.com/google/fonts/23e54b51ddffbc7713c583748e3bd86f62b1fa4a/ofl/notosansmono/NotoSansMono%5Bwdth%2Cwght%5D.ttf"
     2cb2adb378a8f574213e23df697050b83c54c27df465a2015552740b2769a081)
-if(NOT EXISTS ${GGUI_FONT_DIR}/JetBrainsMono.ttf)
+set(GGUI_JB_HASH "")
+if(EXISTS ${GGUI_FONT_DIR}/JetBrainsMono.ttf)
+    file(SHA256 ${GGUI_FONT_DIR}/JetBrainsMono.ttf GGUI_JB_HASH)
+endif()
+if(NOT GGUI_JB_HASH STREQUAL a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f)
     ggui_download(https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip
         ${GGUI_FONT_DIR}/jb.zip 6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf)
     file(ARCHIVE_EXTRACT INPUT ${GGUI_FONT_DIR}/jb.zip DESTINATION ${GGUI_FONT_DIR}/jb

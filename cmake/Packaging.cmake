@@ -83,6 +83,12 @@ if(NOT WIN32)
     # Ubuntu CI job); the libraries SDL3 opens at run time (Vulkan, X11/Wayland) are listed by hand.
     # git is found on PATH at run time; 2.36 is the minimum ggui supports.
     set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+    # Each commit gets a higher version, so that apt sees an update.
+    execute_process(COMMAND git log -1 --format=%ct
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR} OUTPUT_VARIABLE GGUI_COMMIT_DATE OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(GGUI_COMMIT_DATE)
+        set(CPACK_DEBIAN_PACKAGE_VERSION ${CPACK_PACKAGE_VERSION}+${GGUI_COMMIT_DATE})
+    endif()
     set(CPACK_DEBIAN_PACKAGE_SECTION vcs)
     set(CPACK_DEBIAN_PACKAGE_PRIORITY optional)
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")

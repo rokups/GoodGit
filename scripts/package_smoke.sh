@@ -144,14 +144,14 @@ builddir=$root/build/release
 base=ggui-$version-linux-$(uname -m)
 tgz=$pkgdir/$base.tar.gz
 zip=$pkgdir/$base.zip
-deb=$(ls "$pkgdir"/ggui_"$version"_*.deb 2>/dev/null | head -1 || true)
+deb=$(ls "$pkgdir"/ggui_"$version"*_*.deb 2>/dev/null | head -1 || true)
 
 echo "== packages ($pkgdir)"
 for f in "$tgz" "$zip" "$deb"; do
     if [[ -n $f && -f $f ]]; then
         ok "$(basename "$f") ($(du -h "$f" | cut -f1))"
     else
-        bad "missing package ${f:-ggui_${version}_*.deb}"
+        bad "missing package ${f:-ggui_${version}*_*.deb}"
     fi
 done
 [[ $fail == 0 ]] || { echo "FAILED"; exit 1; }

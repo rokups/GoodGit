@@ -6,3 +6,4 @@ build-*.log
 __pycache__/
 test-artifacts/
 compile_commands.json
+.test-results/
