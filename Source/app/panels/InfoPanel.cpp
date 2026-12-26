@@ -314,15 +314,19 @@ void InfoPanel::draw(bool* open)
     const bool pushed = !stash && d.published;
     if (pushed ? dangerButton(ICON_MS_SAVE, "Save message###save_message")
                : button(ICON_MS_SAVE, "Save message###save_message")) {
-        m_draft.clear();
-        m_saved = true;
         const std::string message = m_message + '\n'; // the final newline that the editor does not hold
+        // Only a save that worked drops the text: the user can cancel, or git can refuse.
+        const auto saved = [this, id = d.id] {
+            if (m_draftId == id)
+                m_draft.clear();
+            m_saved = m_details && m_details->id == id;
+        };
         if (stash)
-            m_session.actions().stashReword(m_selection.stashIndex, d.id, message);
+            m_session.actions().stashReword(m_selection.stashIndex, d.id, message, saved);
         else if (isHead)
-            m_session.actions().amend(message, false, true);
+            m_session.actions().rewordHead(message, saved);
         else
-            m_session.actions().reword(d.id, message);
+            m_session.actions().reword(d.id, message, saved);
     }
     ImGui::EndDisabled();
     if (itemHoveredForTooltip(ImGuiHoveredFlags_AllowWhenDisabled)) {

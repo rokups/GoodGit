@@ -24,6 +24,13 @@
 
 namespace ggui {
 
+std::string modeText(std::uint32_t mode)
+{
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%06o", mode);
+    return buf;
+}
+
 std::string remoteHost(const std::string& url)
 {
     std::string authority;

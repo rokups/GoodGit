@@ -9,6 +9,9 @@
 // probe finds a reason, state() becomes Off. Only the missing build commit is known at once: the
 // constructor sets Off for it, without disk access.
 //
+// Lock: each job holds an InstallLock, and Ready keeps it until this object ends. A second ggui cannot check or
+// download in that time.
+//
 // Work folder: <installDir>/.ggui-download. It is new for each job and is removed at the end of the
 // job. On Linux it is made with mode 0700 (mkdir), so only the user can write in it. On Windows it
 // takes the rights of the install folder. It holds the release JSON and the downloaded ZIP. It is
@@ -88,6 +91,8 @@ public:
 
     // True in Ready: the staged update waits for a restart.
     bool restartPending() const;
+    // Call it before the restart. True when the staged update is still there; else the state goes to Failed.
+    bool confirmReady();
     // In Ready: the update script in the stage folder. The script is written before Ready.
     std::optional<std::filesystem::path> readyScript() const;
     std::filesystem::path stagePath() const;
@@ -116,6 +121,7 @@ private:
     FetchFn m_fetch;
     gg::CancelToken m_cancel;
     std::filesystem::path m_script;
+    std::optional<InstallLock> m_lock; // in Ready: no other ggui removes the staged update
     std::filesystem::path m_zip; // the file that a running download fills
 
     std::atomic<std::uint64_t> m_total{0};

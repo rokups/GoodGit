@@ -88,13 +88,6 @@ std::string imageText(const core::DiffFile& f)
 // Shown for a conflicted file when the view has no lines to show (never an empty body).
 constexpr const char* kConflictNote = "Conflicted file. Use the merge tool or choose a view above.";
 
-std::string modeText(std::uint32_t mode)
-{
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), "%06o", mode);
-    return buf;
-}
-
 // The function context after the closing "@@" of a hunk header (empty when there is none).
 std::string hunkContext(const std::string& header)
 {
@@ -112,8 +105,7 @@ std::string hunkContext(const std::string& header)
 DiffPanel::DiffPanel(Session& session) : m_session(session) { }
 DiffPanel::~DiffPanel() = default;
 
-core::DiffQuery DiffPanel::queryFor(const Selection& sel, const FileRow& row, const CompareTarget& compare,
-    const core::SnapshotPtr&)
+core::DiffQuery DiffPanel::queryFor(const Selection& sel, const FileRow& row, const CompareTarget& compare)
 {
     core::DiffQuery q;
     q.path = row.path;
@@ -205,6 +197,9 @@ DiffPanel::StagingMode DiffPanel::stagingMode() const
     // A patch of a cut-off diff would stage only the loaded lines.
     if (m_diff->files.empty() || m_diff->files.front().truncated || m_diff->files.front().linesCut)
         return StagingMode::None;
+    // Git refuses a patch without the white space changes.
+    if (m_diff->query.whitespace != core::Whitespace::Normal)
+        return StagingMode::None;
     if (m_diff->query.kind == core::DiffKind::Unstaged
         && (m_file->group == FileGroup::Unstaged || m_file->group == FileGroup::Untracked))
         return StagingMode::Unstaged;
@@ -288,7 +283,7 @@ void DiffPanel::request()
     if (!m_file)
         return;
     const auto& settings = m_session.app().settings().data();
-    core::DiffQuery q = queryFor(m_selection, *m_file, m_compare, m_session.snapshot());
+    core::DiffQuery q = queryFor(m_selection, *m_file, m_compare);
     if (m_fileCompare.kind != CompareTarget::None && canCompare()) {
         // This file of the commit (or stash) against the revision or the working tree.
         q.a = {};
@@ -857,7 +852,8 @@ void DiffPanel::drawGutter(View& v, int index, float width, float height)
         if (!firstChange)
             break;
         const StagingMode mode = stagingMode();
-        const bool commitMode = m_selection.kind == SelKind::Commit && m_diff->query.kind == core::DiffKind::Commit;
+        const bool commitMode = m_selection.kind == SelKind::Commit && m_diff->query.kind == core::DiffKind::Commit
+            && m_diff->query.whitespace == core::Whitespace::Normal;
         const int count = mode == StagingMode::Unstaged ? 2 : mode == StagingMode::Staged || commitMode ? 1 : 0;
         // The buttons sit in the number column that is blank on this line: the old number of an
         // added line, the new number of a removed line. Each button is half a 5-character column.
@@ -1181,8 +1177,13 @@ void DiffPanel::drawMenuItems()
         if (menuItem(ICON_MS_REMOVE, "Unstage hunk(s)", nullptr, false, free && !hunks.empty()))
             applyLines(hunks, StagingAction::Unstage);
     }
+    const bool hidesWhitespace = m_diff->query.whitespace != core::Whitespace::Normal;
+    if (hidesWhitespace) {
+        ImGui::Separator();
+        ImGui::TextDisabled("White space changes are hidden: no line or hunk change is possible.");
+    }
     // History editing on the selected lines of a commit's change.
-    if (m_selection.kind == SelKind::Commit && m_diff->query.kind == core::DiffKind::Commit) {
+    if (!hidesWhitespace && m_selection.kind == SelKind::Commit && m_diff->query.kind == core::DiffKind::Commit) {
         ImGui::Separator();
         if (m_diff->files.front().linesCut)
             ImGui::TextDisabled("Long lines are shortened: no line or hunk change is possible.");

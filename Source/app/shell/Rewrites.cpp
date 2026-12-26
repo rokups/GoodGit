@@ -3,6 +3,7 @@
 #include "shell/App.hpp"
 #include "shell/Dialogs.hpp"
 #include "shell/Session.hpp"
+#include "util/Ui.hpp"
 
 #include <libgg/Files.hpp>
 #include <libgg/Git2.hpp>
@@ -56,13 +57,6 @@ namespace {
 
 std::string shortId(const std::string& id) { return id.substr(0, 10); }
 
-std::string modeText(std::uint32_t mode)
-{
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), "%06o", mode);
-    return buf;
-}
-
 // "<size> <hash>" of a file's bytes, "-" when it cannot be read.
 std::string fileStamp(const std::filesystem::path& path)
 {
@@ -96,13 +90,12 @@ std::string rewriteInputs(git_repository* repo, const std::map<std::string, rw::
     if (git_reference_name_to_id(&head, repo, "HEAD") == 0)
         text += " " + gg::git2::toHex(head);
     git_error_clear();
-    git_signature* rawAuthor = nullptr;
-    git_signature* rawCommitter = nullptr;
-    if (git_signature_default_from_env(&rawAuthor, &rawCommitter, repo) == 0) {
-        gg::git2::Signature author(rawAuthor);
-        gg::git2::Signature committer(rawCommitter);
-        text += std::string("\nauthor ") + author->name + " <" + author->email + ">";
-        text += std::string("\ncommitter ") + committer->name + " <" + committer->email + ">";
+    try {
+        const gg::git2::Identity who = gg::git2::currentIdentity(repo);
+        text += std::string("\nauthor ") + who.author->name + " <" + who.author->email + ">";
+        text += std::string("\ncommitter ") + who.committer->name + " <" + who.committer->email + ">";
+    } catch (const std::exception&) {
+        // No identity: compute() reports it.
     }
     git_error_clear();
     if (const char* wd = git_repository_workdir(repo))
@@ -474,6 +467,7 @@ void Actions::rewriteApply(const std::shared_ptr<RewriteState>& state)
             }
             // Before anything that can throw: apply deleted the keep refs of the rewritten commits.
             ctx.keepExtra = r.keepExtra;
+            ctx.warning = r.signatureWarning();
             if (stashed && !plainGit({"stash", "pop", "-q", "--index"}).ok())
                 ctx.info = "Applying the autostash gave conflicts; your changes are safe in the stash.";
             ctx.worktreeFollowsIndex = r.headAfter != r.headBefore || stashed;
@@ -509,7 +503,7 @@ void Actions::rewriteApply(const std::shared_ptr<RewriteState>& state)
 
 // ---- actions built on it ------------------------------------------------------------------
 
-void Actions::reword(const core::Oid& commit, const std::string& message)
+void Actions::reword(const core::Oid& commit, const std::string& message, std::function<void()> saved)
 {
     const std::string id = commit.hex();
     std::string text = message;
@@ -523,6 +517,10 @@ void Actions::reword(const core::Oid& commit, const std::string& message)
         plan.reflogMessage = "ggui: reword";
         plan.rewriteKind = "amend";
         return plan;
+    }, [this, saved = std::move(saved)](const core::MutationFinishedEvent& e) {
+        if (e.outcome == Outcome::Ok && saved)
+            saved();
+        handleDefault(e);
     });
 }
 
@@ -574,17 +572,23 @@ bool isAncestor(git_repository* repo, const std::string& ancestor, const std::st
     return gg::git2::isAncestorOrSame(repo, fromHexOrThrow(ancestor), fromHexOrThrow(of));
 }
 
-// The descendants' plan without some commits (kept by callers as other steps).
-rw::Plan replayWithout(git_repository* repo, const std::vector<std::string>& changed, const std::set<std::string>& skip)
+// Steps replaying the descendants of `commits` that are not in `skip` (after the caller's steps).
+void appendOthers(git_repository* repo, rw::Plan& plan, const std::vector<std::string>& commits, const std::set<std::string>& skip)
 {
-    rw::Plan plan;
-    for (const auto& c : rw::descendants(repo, changed)) {
+    for (const auto& c : rw::descendants(repo, commits)) {
         if (skip.count(c))
             continue;
         rw::Step s;
         s.source = c;
         plan.steps.push_back(std::move(s));
     }
+}
+
+// The descendants' plan without some commits (kept by callers as other steps).
+rw::Plan replayWithout(git_repository* repo, const std::vector<std::string>& changed, const std::set<std::string>& skip)
+{
+    rw::Plan plan;
+    appendOthers(repo, plan, changed, skip);
     return plan;
 }
 
@@ -628,18 +632,6 @@ std::vector<std::string> chainToTip(git_repository* repo, const std::string& com
     }
     std::reverse(chain.begin(), chain.end());
     return chain;
-}
-
-// Steps replaying the descendants of `commits` that are not in `skip` (after the caller's steps).
-void appendOthers(git_repository* repo, rw::Plan& plan, const std::vector<std::string>& commits, const std::set<std::string>& skip)
-{
-    for (const auto& c : rw::descendants(repo, commits)) {
-        if (skip.count(c))
-            continue;
-        rw::Step s;
-        s.source = c;
-        plan.steps.push_back(std::move(s));
-    }
 }
 
 void refuse(const std::string& why) { throw MutationError{Outcome::Refused, why, {}}; }

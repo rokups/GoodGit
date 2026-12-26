@@ -1,5 +1,6 @@
 #include "libgg/Git2.hpp"
 
+#include "libgg/GitRunner.hpp"
 #include "libgg/Thread.hpp"
 
 #include <mutex>
@@ -169,10 +170,58 @@ Tree commitTree(const git_commit* commit)
     return Tree(raw);
 }
 
+static std::filesystem::path gitCwd(git_repository* repo)
+{
+    const char* workdir = git_repository_workdir(repo);
+    return workdir ? workdir : git_repository_path(repo);
+}
+
+// `format` of a commit that names an encoding, converted to UTF-8 by git. Nothing without an encoding (UTF-8).
+static std::optional<std::string> reencoded(const git_commit* commit, const char* format)
+{
+    const char* encoding = git_commit_message_encoding(commit);
+    if (!encoding || toLower(encoding) == "utf-8")
+        return std::nullopt;
+    const RunResult r = git(gitCwd(git_commit_owner(commit)),
+        {"log", "-1", "--no-show-signature", "--encoding=UTF-8", std::string("--format=format:") + format, toHex(*git_commit_id(commit))});
+    return r.ok() ? std::optional(r.out) : std::nullopt;
+}
+
 std::string commitMessage(const git_commit* commit)
 {
+    if (auto text = reencoded(commit, "%B"))
+        return *text;
     const char* m = git_commit_message(commit);
     return m ? m : "";
+}
+
+Signature commitAuthor(const git_commit* commit)
+{
+    const git_signature* author = git_commit_author(commit);
+    git_signature* raw = nullptr;
+    if (const auto name = reencoded(commit, "%an"))
+        check(git_signature_new(&raw, name->c_str(), author->email, author->when.time, author->when.offset), "git_signature_new");
+    else
+        check(git_signature_dup(&raw, author), "git_signature_dup");
+    return Signature(raw);
+}
+
+Identity currentIdentity(git_repository* repo)
+{
+    const auto read = [&](const char* variable) {
+        const RunResult r = git(gitCwd(repo), {"var", variable});
+        if (!r.ok())
+            throw std::runtime_error("please set user.name and user.email (" + r.message() + ")");
+        git_signature* raw = nullptr;
+        check(git_signature_from_buffer(&raw, trim(r.out).c_str()), "git_signature_from_buffer");
+        return Signature(raw);
+    };
+    return {read("GIT_AUTHOR_IDENT"), read("GIT_COMMITTER_IDENT")};
+}
+
+bool signsCommits(git_repository* repo)
+{
+    return trim(git(gitCwd(repo), {"config", "--type=bool", "--get", "commit.gpgSign"}).out) == "true";
 }
 
 std::string blobContent(const git_blob* blob)

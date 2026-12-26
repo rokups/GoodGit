@@ -4,7 +4,6 @@
 //   git gg new [-m MSG] [--detach] [PARENT...]
 //   git gg undo | redo | op log
 //   git gg conflicts [REV]           exit 1 when REV has first-class conflicts
-//   git gg hooks uninstall|status|install  managed hooks of older versions: remove, report, (no install)
 //   git gg hook <name> [ARGS...]     does nothing: what stale hooks of older versions still call
 //   git gg ui [PATH]
 //   git gg sequence-editor FILE      sequence.editor for plain git rebase -i (ggui's todo editor), and
@@ -25,10 +24,8 @@
 #include <libgg/Conflicts.hpp>
 #include <libgg/Git2.hpp>
 #include <libgg/GitRunner.hpp>
-#include <libgg/HooksLegacy.hpp>
 #include <libgg/Journal.hpp>
 #include <libgg/Launch.hpp>
-#include <libgg/Legacy.hpp>
 #include <libgg/NewCommit.hpp>
 #include <libgg/Operation.hpp>
 #include <libgg/Reconcile.hpp>
@@ -72,10 +69,6 @@ const std::map<std::string, std::string>& helpTexts()
         {"op", "usage: git gg op log\n\nLists the operations in the undo journal, newest first.\n"},
         {"conflicts", "usage: git gg conflicts [<rev>]\n\nLists files with first-class conflicts in <rev> (default HEAD).\n"
                       "Exit status 1 when there are any.\n"},
-        {"hooks", "usage: git gg hooks (uninstall | status | install)\n\nuninstall removes the managed hooks that older versions installed in this repository\n"
-                  "(ggui and git gg also do this whenever they open a repository). The managed hooks no longer\n"
-                  "exist: Undo covers plain git without them. status tells whether such hooks are installed;\n"
-                  "install installs nothing.\n"},
         {"hook", "usage: git gg hook <hook-name> [<args>...]\n\nDoes nothing and exits 0. Hooks installed by older versions still call it.\n"},
         {"ui", "usage: git gg ui [<path>]\n\nStarts ggui on the repository.\n"},
         {"sequence-editor", "usage: git gg sequence-editor <file>\n\n"
@@ -100,7 +93,6 @@ const char* kOverview =
     "    redo        redo the last undone operation\n"
     "    op log      list the operations in the undo journal\n"
     "    conflicts   list first-class conflicts in a commit (exit 1 when any)\n"
-    "    hooks       uninstall or report the managed hooks of older versions\n"
     "    ui          start ggui on the repository\n"
     "    sequence-editor  ggui's todo editor as sequence.editor for git rebase -i\n"
     "    help        show help for a command: git gg help <command>\n\n"
@@ -112,16 +104,13 @@ int fatal(const std::string& message)
     return kFatal;
 }
 
-gg::git2::Repository openHere(bool migrate = true)
+gg::git2::Repository openHere()
 {
     gg::git2::initLibrary();
     git_repository* raw = nullptr;
     if (git_repository_open_ext(&raw, ".", GIT_REPOSITORY_OPEN_FROM_ENV, nullptr) != 0)
         throw std::runtime_error("not a git repository (or any of the parent directories)");
     gg::git2::Repository repo(raw);
-    // Managed hooks and refs/gg/* (but the keep refs) left by older versions: removed silently.
-    if (migrate)
-        gg::migrateLegacy(repo.get());
     return repo;
 }
 
@@ -178,6 +167,8 @@ int cmdInsert(const std::string& rev, bool before, const std::string& message)
     recorder.finish(ok, result.headAfter != result.headBefore);
     if (!ok)
         return fatal(error);
+    if (const std::string warning = result.signatureWarning(); !warning.empty())
+        std::cerr << "warning: " << warning << "\n";
     std::cout << result.steps["inserted"] << "\n";
     return 0;
 }
@@ -237,29 +228,6 @@ int cmdConflicts(const std::string& rev)
     return files.empty() ? 0 : 1;
 }
 
-int cmdHooks(const std::string& action)
-{
-    if (action == "install") {
-        std::cout << "managed hooks no longer exist; nothing to install (Undo covers plain git without them)\n";
-        return 0;
-    }
-    auto repo = openHere(false);
-    if (action == "status") {
-        std::cout << (gg::hooks::installed(repo.get()) ? "managed hooks of an older version are installed; run: git gg hooks uninstall\n"
-                                                       : "no managed hooks installed\n");
-        return 0;
-    }
-    if (!gg::hooks::installed(repo.get())) {
-        std::cout << "no managed hooks installed; nothing to do\n";
-        return 0;
-    }
-    std::string error;
-    if (!gg::hooks::uninstall(repo.get(), error))
-        return fatal(error);
-    std::cout << "Removed the managed hooks of older versions.\n";
-    return 0;
-}
-
 int cmdUi(const std::string& path)
 {
     gg::RunRequest r;
@@ -273,6 +241,8 @@ int cmdUi(const std::string& path)
     const auto res = gg::run(r);
     if (res.startFailed)
         return fatal("cannot start ggui: " + res.err);
+    std::cout << res.out;
+    std::cerr << res.err;
     return res.exitCode;
 }
 
@@ -291,7 +261,7 @@ int main(int argc, char** argv)
         return 0;
     // Askpass mode: git runs $GIT_ASKPASS with the prompt as the only argument. A command name
     // ("undo", "help", ...) run from a terminal inside ggui is never a prompt.
-    static const std::set<std::string> kCommands{"new", "undo", "redo", "op", "conflicts", "hooks", "hook", "ui",
+    static const std::set<std::string> kCommands{"new", "undo", "redo", "op", "conflicts", "hook", "ui",
         "sequence-editor", "help"};
     if (std::getenv("GG_ASKPASS_ENDPOINT") && argc == 2 && !kCommands.count(argv[1]) && argv[1][0] != '-')
         return gitgg::runAskpass(argv[1]);
@@ -322,12 +292,6 @@ int main(int argc, char** argv)
     auto* conflictsCmd = app.add_subcommand("conflicts", "List first-class conflicts");
     std::string rev;
     conflictsCmd->add_option("rev", rev, "Revision (default HEAD)");
-
-    auto* hooksCmd = app.add_subcommand("hooks", "Uninstall or report the managed hooks of older versions");
-    std::string hooksAction;
-    hooksCmd->add_option("action", hooksAction, "install, uninstall or status")
-        ->required()
-        ->check(CLI::IsMember({"install", "uninstall", "status"}));
 
     auto* hookCmd = app.add_subcommand("hook", "Hook entry point (internal)");
     std::string hookName;
@@ -393,8 +357,6 @@ int main(int argc, char** argv)
             return cmdOpLog();
         if (*conflictsCmd)
             return cmdConflicts(rev);
-        if (*hooksCmd)
-            return cmdHooks(hooksAction);
         if (*hookCmd)
             return 0; // a stale hook of an older version: nothing to do, never fail the git command
         if (*uiCmd)

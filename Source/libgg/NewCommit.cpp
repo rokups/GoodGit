@@ -59,26 +59,21 @@ NewCommitResult newCommit(git_repository* repo, const NewCommitOptions& options)
         tree = lookupTree(repo, emptyTree);
     }
 
-    git_signature* rawAuthor = nullptr;
-    git_signature* rawCommitter = nullptr;
-    if (git_signature_default_from_env(&rawAuthor, &rawCommitter, repo) != 0) {
-        result.error = "please set user.name and user.email (" + lastErrorMessage() + ")";
-        git_error_clear();
+    // Git makes the commit: it finds the identity, and commit-tree signs only when told to.
+    std::vector<std::string> args{"commit-tree"};
+    if (signsCommits(repo))
+        args.emplace_back("-S");
+    for (const auto& p : parents) {
+        args.emplace_back("-p");
+        args.push_back(toHex(*git_commit_id(p.get())));
+    }
+    args.insert(args.end(), {"-F", "-", toHex(*git_tree_id(tree.get()))});
+    const RunResult made = git(cwd, std::move(args), options.message);
+    if (!made.ok()) {
+        result.error = made.message();
         return result;
     }
-    Signature author(rawAuthor);
-    Signature committer(rawCommitter);
-    std::vector<const git_commit*> parentPtrs;
-    for (const auto& p : parents)
-        parentPtrs.push_back(p.get());
-    std::string message = options.message;
-    if (!message.empty() && message.back() != '\n')
-        message.push_back('\n');
-    git_oid id;
-    check(git_commit_create(&id, repo, nullptr, author.get(), committer.get(), nullptr, message.c_str(), tree.get(),
-              parentPtrs.size(), parentPtrs.data()),
-        "git_commit_create");
-    result.commit = toHex(id);
+    result.commit = trim(made.out);
 
     // Move HEAD through git.
     std::string headTarget;

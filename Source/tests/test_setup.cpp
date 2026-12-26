@@ -1,4 +1,4 @@
-// Initialize, git presence/version prompt, old gg refs deleted on open (§4.1, §5 C3).
+// Initialize, git presence/version prompt (§4.1).
 #include "shell/App.hpp"
 #include "shell/Dialogs.hpp"
 #include "shell/Session.hpp"
@@ -8,22 +8,8 @@
 
 #include <IconsMaterialSymbols.h>
 #include <libgg/GitRunner.hpp>
-#include <libgg/Journal.hpp>
 
 namespace ggtest {
-
-namespace {
-
-std::vector<std::string> ggRefs(Scenario& s, const fs::path& repo)
-{
-    std::vector<std::string> out;
-    for (const auto& line : gg::splitLines(s.gitOut(repo, {"for-each-ref", "--format=%(refname)", "refs/gg/"})))
-        if (!line.empty())
-            out.push_back(line);
-    return out;
-}
-
-} // namespace
 
 GG_TEST("setup", "initialize a repository from Welcome and the menu")
 {
@@ -75,50 +61,6 @@ GG_TEST("setup", "git missing or too old: a blocking prompt with Retry")
     s.dialogButton("Git required", "Retry");
     GG_CHECK(s.waitUntil([&] { return s.session() && s.session()->opened(); }));
     s.settle();
-}
-
-// Leftovers of the old gg: a direct ref and a symbolic one, planted with plain git.
-static std::string plantLegacyRefs(Scenario& s, const fs::path& repo)
-{
-    const std::string branch = gg::trim(s.gitOut(repo, {"symbolic-ref", "HEAD"}));
-    s.git(repo, {"update-ref", "refs/gg/op/x", "HEAD"});
-    s.git(repo, {"symbolic-ref", "refs/gg/head", branch});
-    return branch;
-}
-
-GG_TEST("setup", "old gg refs: deleted silently on open, not journaled, nothing kept")
-{
-    const fs::path repo = s.fixture(Recipe::Linear);
-    // The reconciler has its baseline before the refs appear: deleting them is no change to it.
-    GG_REQUIRE(s.gitgg(repo, {"op", "log"}).ok());
-    const std::string branch = plantLegacyRefs(s, repo);
-    GG_REQUIRE(ggRefs(s, repo).size() == 2);
-    const std::string tip = s.revParse(repo, branch);
-    const size_t opsBefore = gg::journal::Journal{repo / ".git"}.read(nullptr).size();
-    const std::string refsBefore = s.gitOut(repo, {"for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"});
-    GG_REQUIRE(s.openRepository(repo));
-    s.settle();
-    GG_CHECK(ggRefs(s, repo).empty());
-    GG_CHECK_STR_EQ(s.revParse(repo, branch), tip);
-    GG_CHECK_STR_EQ(s.gitOut(repo, {"for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"}), refsBefore);
-    GG_CHECK(s.app.dialogs().current() == nullptr);
-    GG_CHECK_EQ(gg::journal::Journal{repo / ".git"}.read(nullptr).size(), opsBefore);
-    GG_CHECK(s.gitOut(repo, {"for-each-ref", "--format=%(refname)"}).find("gg-backup") == std::string::npos);
-}
-
-GG_TEST("setup", "old gg refs: git gg deletes them silently too")
-{
-    const fs::path repo = s.fixture(Recipe::Linear);
-    // The reconciler has its baseline before the refs appear: deleting them is no change to it.
-    GG_REQUIRE(s.gitgg(repo, {"op", "log"}).ok());
-    const std::string branch = plantLegacyRefs(s, repo);
-    GG_REQUIRE(ggRefs(s, repo).size() == 2);
-    const std::string tip = s.revParse(repo, branch);
-    const size_t opsBefore = gg::journal::Journal{repo / ".git"}.read(nullptr).size();
-    GG_REQUIRE(s.gitgg(repo, {"op", "log"}).ok());
-    GG_CHECK(ggRefs(s, repo).empty());
-    GG_CHECK_STR_EQ(s.revParse(repo, branch), tip);
-    GG_CHECK_EQ(gg::journal::Journal{repo / ".git"}.read(nullptr).size(), opsBefore);
 }
 
 } // namespace ggtest

@@ -83,7 +83,6 @@ struct SettingsData {
     std::map<std::string, RepoState> repoState; // repoStateKey → state; no empty entries
     NothingStaged nothingStaged = NothingStaged::Ask;
     bool expandConflictStages = false; // §4.10: index stages 1–3 for two-sided first-class conflicts on checkout
-    bool expandStagesOnCheckout = false;
     bool submodulesAutoUpdate = true; // update the submodules after a checkout, pull, reset, ... (SubmoduleSync)
     bool submodulesAutoInit = false;  // ... and initialize the ones not yet initialized
     int historyBadgePrefix = 12; // History: characters kept at the start of an elided badge (1 – 100)
@@ -169,6 +168,11 @@ private:
     // Saves posted and not yet finished, per repository key. A finished save does not copy the file's state of
     // a key into memory while a later save of that key is still on its way: the file then holds an older value.
     std::map<std::string, int> m_savingRepoKeys;
+    // Changes of `recent` and `repositories` since the last save. A save makes them again on the lists of the file,
+    // so it does not remove what another ggui process added.
+    using ListEdit = std::function<void(SettingsData&)>;
+    void editLists(ListEdit edit);
+    std::vector<ListEdit> m_pendingListEdits;
     bool m_loaded = false;
     bool m_backupFailed = false; // settings.json was damaged and its backup failed: save() does not write
     std::filesystem::path m_dir;

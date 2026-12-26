@@ -32,8 +32,6 @@ std::string relativeUnder(const fs::path& p, const fs::path& base)
     return ps.empty() ? std::string(".") : ps;
 }
 
-bool startsWith(const std::string& s, const char* prefix) { return s.rfind(prefix, 0) == 0; }
-
 } // namespace
 
 namespace detail {
@@ -42,10 +40,10 @@ bool classifyGit(const std::string& rel, WatchEvent& e)
 {
     if (rel.empty())
         return false;
-    if (startsWith(rel, "objects/") || startsWith(rel, "logs/") || startsWith(rel, "hooks/")
-        || startsWith(rel, "gg/cache") || (rel.size() > 5 && rel.compare(rel.size() - 5, 5, ".lock") == 0))
+    if (rel.starts_with("objects/") || rel.starts_with("logs/") || rel.starts_with("hooks/")
+        || rel.starts_with("gg/cache") || (rel.size() > 5 && rel.compare(rel.size() - 5, 5, ".lock") == 0))
         return true; // ignored
-    if (startsWith(rel, "modules/")) {
+    if (rel.starts_with("modules/")) {
         // The git dir of a submodule. Its HEAD, refs and index change the superproject status.
         // Objects, logs, hooks, lock files and FETCH_HEAD are noise, as in the main git dir.
         const std::string name = rel.substr(rel.rfind('/') + 1);
@@ -58,9 +56,9 @@ bool classifyGit(const std::string& rel, WatchEvent& e)
         e.worktree = true;
     } else if (rel == "gg/journal") {
         e.journal = true;
-    } else if (rel == "gg" || startsWith(rel, "gg/")) {
+    } else if (rel == "gg" || rel.starts_with("gg/")) {
         return true; // ggui's own files (rebase/, cache, reconcile.json, ...) are no repository change
-    } else if (rel == "index" || (startsWith(rel, "worktrees/") && rel.find("/index") != std::string::npos)) {
+    } else if (rel == "index" || (rel.starts_with("worktrees/") && rel.find("/index") != std::string::npos)) {
         e.index = true;
     } else if (rel == "config") {
         e.refs = true;
@@ -130,7 +128,7 @@ void Watcher::changed(const fs::path& path)
     spdlog::debug("watch: {} (git dir: '{}', common dir: '{}')", path.string(), inGit, inCommon);
     if (!detail::classifyGit(inGit, e) && !detail::classifyGit(inCommon, e)) {
         const std::string inWork = relativeUnder(path, m_workdir);
-        if (inWork.empty() || inWork == ".git" || startsWith(inWork, ".git/"))
+        if (inWork.empty() || inWork == ".git" || inWork.starts_with(".git/"))
             return;
         e.worktree = true;
     }

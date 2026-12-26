@@ -37,18 +37,46 @@ using core::MutationError;
 using core::Outcome;
 using core::SubmoduleSync;
 
-std::vector<std::string> withPaths(std::vector<std::string> args, const std::vector<std::string>& paths)
+// A plain pathspec is a pattern: `a[1].txt` also matches `a1.txt`.
+static std::string literalPath(const std::string& path)
+{
+    return ":(literal)" + path;
+}
+
+static std::vector<std::string> withPath(std::vector<std::string> args, const std::string& path)
 {
     args.emplace_back("--");
-    for (const auto& p : paths)
-        args.push_back(p);
+    args.push_back(literalPath(path));
     return args;
+}
+
+void gitWithPaths(MutationContext& ctx, std::vector<std::string> args, const std::vector<std::string>& paths)
+{
+    args.emplace_back("--pathspec-from-file=-");
+    args.emplace_back("--pathspec-file-nul");
+    std::string input;
+    for (const auto& p : paths)
+        input += literalPath(p) + '\0';
+    ctx.git(std::move(args), std::move(input));
+}
+
+void cleanPaths(MutationContext& ctx, const std::vector<std::string>& paths)
+{
+    constexpr size_t kBatchBytes = 16000; // half of the Windows limit: quotes make the command line longer
+    for (size_t i = 0; i < paths.size();) {
+        std::vector<std::string> args{"clean", "-f", "-q", "--"};
+        for (size_t bytes = 0; i < paths.size() && (bytes == 0 || bytes + paths[i].size() < kBatchBytes); ++i) {
+            args.push_back(literalPath(paths[i]));
+            bytes += args.back().size() + 3;
+        }
+        ctx.git(std::move(args));
+    }
 }
 
 // A cancelled `git mergetool` does not delete its temporary files. Keep them out of the working tree.
 static std::vector<std::string> mergeToolArgs(const std::string& path)
 {
-    return withPaths({"-c", "mergetool.writeToTemp=true", "mergetool", "-y"}, {path});
+    return withPath({"-c", "mergetool.writeToTemp=true", "mergetool", "-y"}, path);
 }
 
 // Git rejects a batched update-ref with the same ref twice. Keeps the first of each name.
@@ -170,7 +198,7 @@ void Actions::handleDefault(const core::MutationFinishedEvent& event)
 void Actions::stage(const std::vector<std::string>& paths)
 {
     run("stage " + std::to_string(paths.size()) + " file(s)",
-        [paths](MutationContext& ctx) { ctx.git(withPaths({"add", "-A"}, paths)); });
+        [paths](MutationContext& ctx) { gitWithPaths(ctx, {"add", "-A"}, paths); });
 }
 
 void Actions::unstage(const std::vector<std::string>& paths)
@@ -178,9 +206,9 @@ void Actions::unstage(const std::vector<std::string>& paths)
     const bool unborn = m_session.snapshot()->headUnborn;
     run("unstage " + std::to_string(paths.size()) + " file(s)", [paths, unborn](MutationContext& ctx) {
         if (unborn)
-            ctx.git(withPaths({"rm", "--cached", "-q", "-r"}, paths));
+            gitWithPaths(ctx, {"rm", "--cached", "-f", "-q", "-r"}, paths); // -f: also when the file changed after staging
         else
-            ctx.git(withPaths({"restore", "--staged"}, paths));
+            gitWithPaths(ctx, {"restore", "--staged"}, paths);
     });
 }
 
@@ -195,7 +223,7 @@ void Actions::discard(const std::vector<std::string>& tracked, const std::vector
     };
     run("discard changes", [tracked, untracked, staged, submodules](MutationContext& ctx) {
         if (!tracked.empty())
-            ctx.git(withPaths({"restore", "--worktree"}, tracked));
+            gitWithPaths(ctx, {"restore", "--worktree"}, tracked);
         // Fully staged files: new paths leave the index and disk, the rest (and renames' old
         // paths) come back from HEAD in both places.
         std::vector<std::string> remove, restore;
@@ -208,24 +236,24 @@ void Actions::discard(const std::vector<std::string>& tracked, const std::vector
                 restore.push_back(s.oldPath);
         }
         if (!remove.empty())
-            ctx.git(withPaths({"rm", "-f", "-q"}, remove));
+            gitWithPaths(ctx, {"rm", "-f", "-q"}, remove);
         if (!restore.empty())
-            ctx.git(withPaths({"restore", "--staged", "--worktree", "--source=HEAD"}, restore));
+            gitWithPaths(ctx, {"restore", "--staged", "--worktree", "--source=HEAD"}, restore);
         if (!untracked.empty())
-            ctx.git(withPaths({"clean", "-f", "-q"}, untracked));
+            cleanPaths(ctx, untracked);
         // Submodules: `restore` does not move their HEAD, so `submodule update` does. It runs after
         // the steps above (a deleted submodule needs its restored .gitmodules entry).
         for (const auto& m : submodules) {
             const bool added = m.staged && (m.kind == core::ChangeKind::Added || m.kind == core::ChangeKind::Copied);
             const bool deleted = m.staged && m.kind == core::ChangeKind::Deleted;
             if (added) {
-                ctx.git({"rm", "-f", "-q", "--", m.path});
+                ctx.git({"rm", "-f", "-q", "--", literalPath(m.path)});
                 continue;
             }
             if (m.staged)
-                ctx.git({"restore", "--staged", "--source=HEAD", "--", m.path});
+                ctx.git({"restore", "--staged", "--source=HEAD", "--", literalPath(m.path)});
             if (deleted) {
-                const auto r = ctx.gitMayFail({"submodule", "update", "--init", "--checkout", "--force", "--recursive", "--", m.path});
+                const auto r = ctx.gitMayFail({"submodule", "update", "--init", "--checkout", "--force", "--recursive", "--", literalPath(m.path)});
                 if (!r.ok())
                     ctx.info = "Submodule " + m.path + " was not checked out again: " + firstLineOf(r.message());
                 continue;
@@ -233,7 +261,7 @@ void Actions::discard(const std::vector<std::string>& tracked, const std::vector
             // A submodule that is not populated has nothing to reset.
             if (!fs::exists(ctx.cwd() / m.path / ".git"))
                 continue;
-            ctx.git({"submodule", "update", "--checkout", "--force", "--recursive", "--", m.path});
+            ctx.git({"submodule", "update", "--checkout", "--force", "--recursive", "--", literalPath(m.path)});
             if (m.clean)
                 ctx.git({"-C", m.path, "clean", "-fd", "-q"});
         }
@@ -250,7 +278,7 @@ void Actions::unstageAll()
     const bool unborn = m_session.snapshot()->headUnborn;
     run("unstage all", [unborn](MutationContext& ctx) {
         if (unborn)
-            ctx.git({"rm", "--cached", "-r", "-q", "."});
+            ctx.git({"rm", "--cached", "-f", "-r", "-q", "."});
         else
             ctx.git({"reset", "-q"});
     });
@@ -263,7 +291,7 @@ void Actions::stageModified()
 
 void Actions::intentToAdd(const std::vector<std::string>& paths)
 {
-    run("intent to add", [paths](MutationContext& ctx) { ctx.git(withPaths({"add", "-N"}, paths)); });
+    run("intent to add", [paths](MutationContext& ctx) { gitWithPaths(ctx, {"add", "-N"}, paths); });
 }
 
 void Actions::addIgnore(const std::vector<std::string>& lines, bool exclude)
@@ -292,7 +320,7 @@ void Actions::markResolved(const std::vector<std::string>& paths)
             if (gg::markers::isConflicted(ss.str()))
                 throw MutationError{Outcome::Refused, p + " still contains conflict regions", {}};
         }
-        ctx.git(withPaths({"add"}, paths));
+        gitWithPaths(ctx, {"add"}, paths);
     });
 }
 
@@ -331,7 +359,7 @@ void Actions::commit(const std::string& message, bool noVerify, CommitMode mode,
     run("commit",
         [message, noVerify, mode, selected](MutationContext& ctx) {
             if (mode == CommitMode::StageSelected && !selected.empty())
-                ctx.git(withPaths({"add", "-A"}, selected));
+                gitWithPaths(ctx, {"add", "-A"}, selected);
             std::vector<std::string> args{"commit", "-q", "-F", "-"};
             if (mode == CommitMode::StageAllTracked)
                 args.emplace_back("-a");
@@ -499,6 +527,18 @@ void dropAmendedKeep(MutationContext& ctx, const std::string& before)
         ctx.gitMayFail({"update-ref", "-d", gg::keep::refName(before), before}); // not fatal: the commit exists
 }
 
+void Actions::rewordHead(const std::string& message, std::function<void()> saved)
+{
+    amend(message, false, true, [this, saved = std::move(saved)](const core::MutationFinishedEvent& e) {
+        if (e.outcome == Outcome::Ok) {
+            saved();
+            if (!e.message.empty())
+                m_session.app().notify(App::Notice::Warning, "reword HEAD", e.message);
+        }
+        handleDefault(e);
+    });
+}
+
 void Actions::squashIntoHead(bool untracked)
 {
     // The status on screen can be old: the mutation reads the index itself.
@@ -512,7 +552,7 @@ void Actions::squashIntoHead(bool untracked)
                 paths.push_back(path);
             // An `add -A` with no path stages every file.
             if (!paths.empty())
-                ctx.git(withPaths({"add", "-A"}, paths));
+                gitWithPaths(ctx, {"add", "-A"}, paths);
         }
     });
 }
@@ -529,7 +569,7 @@ void Actions::amendResolution()
     // An `add -A` with no path stages every file.
     StageStep stage;
     if (!paths.empty())
-        stage = [args = withPaths({"add", "-A"}, paths)](MutationContext& ctx) { ctx.git(args); };
+        stage = [paths](MutationContext& ctx) { gitWithPaths(ctx, {"add", "-A"}, paths); };
     amend({}, false, false, {}, {}, std::move(stage));
 }
 
@@ -627,6 +667,7 @@ void Actions::amendNow(const std::string& message, bool noVerify, bool messageOn
                         error};
                 }
                 ctx.keepExtra = r.keepExtra;
+                ctx.warning = r.signatureWarning();
                 if (!r.conflicted.empty()) {
                     std::string list;
                     for (const auto& id : r.conflicted)
@@ -680,7 +721,7 @@ void Actions::mergeToolFirstClass(const std::string& path, int pair)
             if (pair < 0 || pair + 1 >= n)
                 throw MutationError{Outcome::Refused, "no such pair of sides in this conflict", {}};
             // "<mode> <id> <stage>\t<path>" (ls-files --format needs git 2.38).
-            const std::string staged = ctx.git({"ls-files", "-s", "-z", "--", path}).out;
+            const std::string staged = ctx.git({"ls-files", "-s", "-z", "--", literalPath(path)}).out;
             std::string mode = staged.substr(0, staged.find(' '));
             if (mode.empty())
                 mode = "100644"; // not in the index yet
@@ -696,7 +737,7 @@ void Actions::mergeToolFirstClass(const std::string& path, int pair)
             ctx.git({"update-index", "--index-info"}, input);
             const auto r = ctx.gitMayFail(mergeToolArgs(path));
             if (!r.ok()) {
-                ctx.gitMayFail({"reset", "-q", "--", path});
+                ctx.gitMayFail({"reset", "-q", "--", literalPath(path)});
                 if (n > 2) {
                     // The tool may have written into the working tree file before giving up.
                     std::string now;
@@ -720,7 +761,7 @@ void Actions::mergeToolFirstClass(const std::string& path, int pair)
                 const std::string materialized = gg::markers::materialize(std::move(folded), options);
                 if (const auto ec = gg::writeFileAtomic(ctx.cwd() / path, materialized))
                     throw MutationError{Outcome::Failed, "cannot write " + path + ": " + ec.message(), {}};
-                ctx.gitMayFail({"reset", "-q", "--", path});
+                ctx.gitMayFail({"reset", "-q", "--", literalPath(path)});
             }
         },
         {}, true, false);
@@ -791,14 +832,12 @@ void expandConflictStages(MutationContext& ctx)
 // go back to the committed blob.
 void collapseConflictStages(MutationContext& ctx)
 {
-    const std::string unmerged = ctx.gitMayFail({"diff", "--name-only", "--diff-filter=U"}).out;
-    for (const auto& path : gg::splitLines(unmerged)) {
-        if (path.empty())
-            continue;
+    std::istringstream unmerged(ctx.gitMayFail({"diff", "--name-only", "-z", "--diff-filter=U"}).out);
+    for (std::string path; std::getline(unmerged, path, '\0');) {
         const auto committed = ctx.gitMayFail({"rev-parse", "-q", "--verify", "HEAD:" + path});
         const auto onDisk = ctx.gitMayFail({"hash-object", "--", path});
         if (committed.ok() && onDisk.ok() && gg::trim(committed.out) == gg::trim(onDisk.out))
-            ctx.git({"reset", "-q", "--", path});
+            ctx.git({"reset", "-q", "--", literalPath(path)});
     }
 }
 
@@ -1337,11 +1376,6 @@ void Actions::createTag(const std::string& name, const std::string& at, const st
     });
 }
 
-void Actions::deleteTag(const std::string& name)
-{
-    deleteTags({name});
-}
-
 void Actions::deleteTags(std::vector<std::string> names)
 {
     if (names.empty())
@@ -1353,10 +1387,30 @@ void Actions::deleteTags(std::vector<std::string> names)
     });
 }
 
+// Never push first-class conflicts (§4.10 Safety, P1): refuse before git runs.
+static void refuseConflicted(MutationContext& ctx, const std::string& local, const std::string& remoteOid,
+    const std::string& hideRemote)
+{
+    const auto conflicted = gg::outgoing::conflictedOutgoing(ctx.cwd(), local, hideRemote, remoteOid);
+    if (conflicted.empty())
+        return;
+    std::string list;
+    for (const auto& c : conflicted) {
+        list += c.id + " " + c.subject + "\n";
+        for (const auto& f : c.files)
+            list += "    " + f + "\n";
+    }
+    throw MutationError{Outcome::Refused, "The pushed commits contain first-class conflicts", list};
+}
+
 void Actions::pushTag(const std::string& remote, const std::string& tag)
 {
     run("push tag " + tag,
         [remote, tag](MutationContext& ctx) {
+            // (A tag of a tree or a blob holds no commit.)
+            const auto oid = ctx.gitMayFail({"rev-parse", "--verify", "-q", "refs/tags/" + tag + "^{commit}"});
+            if (oid.ok())
+                refuseConflicted(ctx, gg::trim(oid.out), {}, remote);
             std::vector<std::string> args{"push", "--progress"};
             const std::string recurse = pushRecurseOption(ctx);
             if (!recurse.empty())
@@ -1365,13 +1419,13 @@ void Actions::pushTag(const std::string& remote, const std::string& tag)
             args.push_back("refs/tags/" + tag);
             ctx.git(args, {}, true);
         },
-        [this](const core::MutationFinishedEvent& e) { handleDefault(e); },
+        [this](const core::MutationFinishedEvent& e) {
+            if (e.outcome == Outcome::Refused)
+                m_session.app().dialogs().pushRefused(m_session, e.message, e.detail);
+            else
+                handleDefault(e);
+        },
         true);
-}
-
-void Actions::deleteRemoteTag(const std::string& remote, const std::string& tag)
-{
-    deleteRemoteTags(remote, {tag});
 }
 
 void Actions::deleteRemoteTags(const std::string& remote, std::vector<std::string> tags)
@@ -1674,7 +1728,7 @@ static void refuseOrphanedCommits(MutationContext& ctx, const std::string& path)
 void Actions::submoduleInit(const std::string& path)
 {
     run("initialize submodule " + path,
-        [path](MutationContext& ctx) { ctx.git({"submodule", "update", "--init", "--recursive", "--progress", "--", path}, {}, true); },
+        [path](MutationContext& ctx) { ctx.git({"submodule", "update", "--init", "--recursive", "--progress", "--", literalPath(path)}, {}, true); },
         {}, true);
 }
 
@@ -1683,7 +1737,7 @@ void Actions::submoduleUpdate(const std::string& path)
     run("update submodule " + path,
         [path](MutationContext& ctx) {
             refuseOrphanedCommits(ctx, path);
-            ctx.git({"submodule", "update", "--recursive", "--progress", "--", path}, {}, true);
+            ctx.git({"submodule", "update", "--recursive", "--progress", "--", literalPath(path)}, {}, true);
         },
         {}, true);
 }
@@ -1693,7 +1747,7 @@ void Actions::submoduleUpdateRemote(const std::string& path)
     run("update submodule " + path + " to remote branch",
         [path](MutationContext& ctx) {
             refuseOrphanedCommits(ctx, path);
-            ctx.git({"submodule", "update", "--remote", "--recursive", "--progress", "--", path}, {}, true);
+            ctx.git({"submodule", "update", "--remote", "--recursive", "--progress", "--", literalPath(path)}, {}, true);
         },
         {}, true);
 }
@@ -1702,8 +1756,8 @@ void Actions::submoduleSyncUrl(const std::string& path)
 {
     run("sync URL of submodule " + path,
         [path](MutationContext& ctx) {
-            ctx.git({"submodule", "sync", "--recursive", "--", path});
-            ctx.git({"submodule", "update", "--init", "--recursive", "--progress", "--", path}, {}, true);
+            ctx.git({"submodule", "sync", "--recursive", "--", literalPath(path)});
+            ctx.git({"submodule", "update", "--init", "--recursive", "--progress", "--", literalPath(path)}, {}, true);
         },
         {}, true);
 }
@@ -1821,8 +1875,8 @@ void Actions::submoduleRemove(const std::string& path, bool deleteData)
                         "The submodule " + path + " has commits that are not on a remote. Its repository data is kept: push them or clear the option to delete the data.",
                         {}};
             }
-            ctx.git({"submodule", "deinit", "-f", "--", path});
-            ctx.git({"rm", "-f", "-q", "--", path});
+            ctx.git({"submodule", "deinit", "-f", "--", literalPath(path)});
+            ctx.git({"rm", "-f", "-q", "--", literalPath(path)});
             if (!hasData)
                 return;
             // The git commands above ran since the first check: a link may have replaced the folder. Check again.
@@ -1966,20 +2020,6 @@ void Actions::push(const std::string& remote, const std::string& localBranch, co
 {
     run(tags ? "push tags to " + remote : "push " + localBranch + " to " + remote,
         [remote, localBranch, remoteBranch, setUpstream, forceWithLease, tags, checkedOid, leaseOid](MutationContext& ctx) {
-            // Never push first-class conflicts (§4.10 Safety, P1): refuse before git runs.
-            const auto refuseConflicted = [&ctx](const std::string& local, const std::string& remoteOid,
-                                              const std::string& hideRemote) {
-                const auto conflicted = gg::outgoing::conflictedOutgoing(ctx.cwd(), local, hideRemote, remoteOid);
-                if (conflicted.empty())
-                    return;
-                std::string list;
-                for (const auto& c : conflicted) {
-                    list += c.id + " " + c.subject + "\n";
-                    for (const auto& f : c.files)
-                        list += "    " + f + "\n";
-                }
-                throw MutationError{Outcome::Refused, "The pushed commits contain first-class conflicts", list};
-            };
             if (tags) {
                 // The walk hides the remote tracking refs, so only commits not yet on the remote count.
                 const auto names = ctx.git({"for-each-ref", "--format=%(refname)", "refs/tags"}).out;
@@ -1987,7 +2027,7 @@ void Actions::push(const std::string& remote, const std::string& localBranch, co
                 for (std::string name; std::getline(in, name);) {
                     const auto oid = ctx.gitMayFail({"rev-parse", "--verify", "-q", name + "^{commit}"});
                     if (oid.ok())
-                        refuseConflicted(gg::trim(oid.out), {}, remote);
+                        refuseConflicted(ctx, gg::trim(oid.out), {}, remote);
                 }
             }
             std::string local = checkedOid; // the guard checks this oid and the push sends this oid
@@ -2000,7 +2040,7 @@ void Actions::push(const std::string& remote, const std::string& localBranch, co
                 lease = leaseOid ? *leaseOid : tracking;
                 // No tracking ref: hide the commits that any remote ref holds, not the whole history.
                 const std::string hideRemote = tracking.empty() ? "*" : remote;
-                refuseConflicted(local, tracking, hideRemote);
+                refuseConflicted(ctx, local, tracking, hideRemote);
                 const auto broken = gg::outgoing::brokenOutgoing(ctx.cwd(), local, hideRemote, tracking);
                 if (!broken.empty()) {
                     std::string list;
@@ -2059,19 +2099,25 @@ void Actions::push(const std::string& remote, const std::string& localBranch, co
                                              [remote, localBranch, remoteBranch](MutationContext& ctx) {
                                                  ctx.env.emplace_back("GIT_EDITOR", "true");
                                                  ctx.git({"pull", "--progress", "--no-rebase", remote, remoteBranch}, {}, true);
+                                                 const std::string pulled = gg::trim(ctx.git({"rev-parse", "--verify", "refs/heads/" + localBranch}).out);
+                                                 refuseConflicted(ctx, pulled, {}, remote);
                                                  std::vector<std::string> pushArgs{"push", "--progress"};
                                                  const std::string recurse = pushRecurseOption(ctx);
                                                  if (!recurse.empty())
                                                      pushArgs.push_back(recurse);
                                                  pushArgs.push_back(remote);
-                                                 const std::string pulled = gg::trim(ctx.git({"rev-parse", "--verify", "refs/heads/" + localBranch}).out);
                                                  // Submodule pushes need a ref name as the source; the oid is for a repo without them.
                                                  pushArgs.push_back((recurse.empty() ? pulled : "refs/heads/" + localBranch) + ":refs/heads/" + remoteBranch);
                                                  ctx.git(pushArgs, {}, true);
                                                  ctx.worktreeFollowsIndex = true;
                                                  ctx.submodules = SubmoduleSync::Update;
                                              },
-                                             [this](const core::MutationFinishedEvent& pe) { handleDefault(pe); },
+                                             [this](const core::MutationFinishedEvent& pe) {
+                                                 if (pe.outcome == Outcome::Refused)
+                                                     m_session.app().dialogs().pushRefused(m_session, pe.message, pe.detail);
+                                                 else
+                                                     handleDefault(pe);
+                                             },
                                              true, true, true, true); // the pull can merge on a detached HEAD
                                      }});
                 f.buttons.push_back({"Force with lease...", [this, remote, localBranch, remoteBranch](Form&) {
@@ -2115,9 +2161,10 @@ void Actions::stashPush(const std::string& message, bool keepIndex, bool untrack
                 args.emplace_back("--include-untracked");
             if (stagedOnly)
                 args.emplace_back("--staged");
-            if (!paths.empty())
-                args = withPaths(args, paths);
-            ctx.git(args);
+            if (paths.empty())
+                ctx.git(args);
+            else
+                gitWithPaths(ctx, std::move(args), paths);
             ctx.worktreeFollowsIndex = true;
         },
         std::move(done));
@@ -2210,7 +2257,7 @@ void restoreStashAt(MutationContext& ctx, int index, const std::string& oldId, c
 
 } // namespace
 
-void Actions::stashReword(int index, const core::Oid& commit, const std::string& message)
+void Actions::stashReword(int index, const core::Oid& commit, const std::string& message, std::function<void()> saved)
 {
     const std::string oldId = commit.hex();
     std::string text = message;
@@ -2249,9 +2296,11 @@ void Actions::stashReword(int index, const core::Oid& commit, const std::string&
             restoreStashAt(ctx, index, oldId, fresh, text.substr(0, text.find('\n')));
             ctx.result = fresh;
         },
-        [session, oldId, index](const core::MutationFinishedEvent& e) {
+        [session, oldId, index, saved = std::move(saved)](const core::MutationFinishedEvent& e) {
             session->stashRewordPending(false);
             if (e.outcome == core::Outcome::Ok) {
+                if (saved)
+                    saved();
                 session->stashRewordDone(oldId, e.result, index);
                 return;
             }
@@ -2292,7 +2341,7 @@ void Actions::stashApplyFile(int index, const core::Oid& commit, const std::stri
     const std::string id = commit.hex();
     run("apply " + path + " from " + ref, [ref, id, index, path](MutationContext& ctx) {
         requireStashAt(ctx, index, id);
-        ctx.git(withPaths({"restore", "--source=" + ref, "--worktree"}, {path}));
+        ctx.git(withPath({"restore", "--source=" + ref, "--worktree"}, path));
     });
 }
 
@@ -2425,8 +2474,8 @@ void Actions::abortOperation()
 void Actions::takeSide(const std::vector<std::string>& paths, Side side)
 {
     run(side == Side::Ours ? "take ours" : "take theirs", [paths, side](MutationContext& ctx) {
-        ctx.git(withPaths({"checkout", side == Side::Ours ? "--ours" : "--theirs"}, paths));
-        ctx.git(withPaths({"add"}, paths));
+        gitWithPaths(ctx, {"checkout", side == Side::Ours ? "--ours" : "--theirs"}, paths);
+        gitWithPaths(ctx, {"add"}, paths);
     });
 }
 
@@ -2498,7 +2547,7 @@ void Actions::commitWithConflicts()
                 throw MutationError{Outcome::Failed, "cannot write " + p + ": " + ec.message(), {}};
         }
         if (!paths.empty()) {
-            ctx.git(withPaths({"add"}, paths));
+            gitWithPaths(ctx, {"add"}, paths);
             // The files hold the stored form (LF). Write each again in the working form (core.autocrlf, eol).
             // `checkout-index -f` skips a file whose stat data matches the new index entry.
             for (const auto& p : paths) {
@@ -2507,7 +2556,7 @@ void Actions::commitWithConflicts()
                     throw MutationError{Outcome::Failed, "cannot write " + p + ": " + ec.message(), {}};
             }
             // The size of each file changed: add again (same blob) to refresh the stat data in the index.
-            ctx.git(withPaths({"add"}, paths));
+            gitWithPaths(ctx, {"add"}, paths);
         }
         if (cmd == "rebase")
             return rebaseStep(ctx, {"--continue"});
@@ -2671,7 +2720,7 @@ void Actions::openInEditor(const std::string& path)
             const std::string editor = gg::trim(ctx.git({"var", "GIT_EDITOR"}).out);
             ctx.env.clear();
             gg::RunRequest r;
-            r.args = {"sh", "-c", editor + " \"$@\"", editor, path};
+            r.args = {"sh", "-c", editor + " \"$@\"", editor, "./" + path}; // "./": a name such as `-x` or `+cmd` is no option
             r.cwd = ctx.cwd();
             r.gitEnvironment = false;
             r.cLocale = false;
@@ -2689,7 +2738,7 @@ void Actions::externalDiff(const std::string& path, const std::vector<std::strin
         [path, revs](MutationContext& ctx) {
             std::vector<std::string> args{"difftool", "-y"};
             args.insert(args.end(), revs.begin(), revs.end());
-            ctx.git(withPaths(args, {path}));
+            ctx.git(withPath(std::move(args), path));
         },
         {}, true, false);
     m_networkRuns.erase(id);

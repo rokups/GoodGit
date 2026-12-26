@@ -35,12 +35,6 @@ constexpr int kConnectTimeoutSeconds = 15;
 constexpr int kTotalTimeoutSeconds = 600;
 constexpr int kWgetTimeoutSeconds = 30;
 
-std::string pathUtf8(const fs::path& path)
-{
-    const auto text = path.u8string();
-    return std::string(text.begin(), text.end());
-}
-
 std::string userAgent()
 {
     return "ggui/" + buildInfo().version;
@@ -587,6 +581,12 @@ FetchFn guarded(FetchFn backend)
 
 } // namespace
 
+std::string pathUtf8(const fs::path& path)
+{
+    const auto text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
 std::vector<std::string> curlArgs(const std::string& url, const fs::path& out, std::uint64_t maxBytes)
 {
     std::vector<std::string> args = {"curl", "--disable", "--globoff", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
@@ -603,9 +603,10 @@ std::vector<std::string> curlArgs(const std::string& url, const fs::path& out, s
     return args;
 }
 
+// (wget has no option that keeps a redirect on https: --https-only is for recursive mode only.)
 std::vector<std::string> wgetArgs(const std::string& url, const fs::path& out, std::uint64_t)
 {
-    return {"wget", "--https-only", "--tries=1", "--max-redirect=" + std::to_string(kMaxRedirects),
+    return {"wget", "--tries=1", "--max-redirect=" + std::to_string(kMaxRedirects),
         "--timeout=" + std::to_string(kWgetTimeoutSeconds), "--user-agent=" + userAgent(), "-q", "-O", pathUtf8(out), url};
 }
 

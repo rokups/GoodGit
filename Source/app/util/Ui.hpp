@@ -15,6 +15,8 @@
 
 namespace ggui {
 
+// A file mode as Git writes it ("100644").
+std::string modeText(std::uint32_t mode);
 // The host of a remote URL ("github.com" for https://user@github.com:443/o/r.git, ssh://git@github.com/o/r
 // and git@github.com:o/r.git), without user or port; empty for local paths and file:// URLs.
 std::string remoteHost(const std::string& url);

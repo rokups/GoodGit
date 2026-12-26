@@ -302,6 +302,9 @@ int main(int argc, char** argv)
     app.reset();
     platform.shutdown();
     if (!updateScript.empty()) {
+        // takeResult() of a ggui that starts now keeps a young stage: the script still needs it.
+        std::error_code ec;
+        std::filesystem::last_write_time(updateScript, std::filesystem::file_time_type::clock::now(), ec);
         gg::DetachedProcess child;
         std::string spawnError;
         if (gg::spawnScriptDetached(updateScript, {std::to_string(ggui::processId())}, child, spawnError)) {

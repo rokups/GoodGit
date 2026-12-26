@@ -15,7 +15,6 @@ using namespace gg::git2;
 
 namespace {
 
-
 bool isSpace(char c) { return c == ' ' || c == '\t'; }
 
 std::string_view trimLeft(std::string_view s)
@@ -59,8 +58,6 @@ std::vector<std::string_view> lines(std::string_view text)
 
 std::string firstLine(std::string_view message) { return std::string(message.substr(0, message.find('\n'))); }
 
-bool startsWith(std::string_view s, std::string_view prefix) { return s.substr(0, prefix.size()) == prefix; }
-
 bool isHex(std::string_view s)
 {
     return std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
@@ -70,7 +67,7 @@ bool isHex(std::string_view s)
 bool skipFixupish(std::string_view s, std::string_view& rest)
 {
     for (std::string_view prefix : {"fixup! ", "squash! ", "amend! "})
-        if (startsWith(s, prefix)) {
+        if (s.starts_with(prefix)) {
             rest = s.substr(prefix.size());
             return true;
         }
@@ -149,11 +146,11 @@ Todo parse(std::string_view text, std::vector<ParseError>* errors, std::string_v
     Todo todo;
     int number = 0;
     // Git writes the subject after "#" even when core.commentChar differs, so a row accepts both.
-    const auto trailing = [&](std::string_view s) { return startsWith(s, comment) || startsWith(s, "#"); };
+    const auto trailing = [&](std::string_view s) { return s.starts_with(comment) || s.starts_with("#"); };
     for (std::string_view raw : lines(text)) {
         ++number;
         std::string_view line = trimRight(trimLeft(raw));
-        if (line.empty() || startsWith(line, comment))
+        if (line.empty() || line.starts_with(comment))
             continue;
         auto fail = [&](const std::string& message) {
             if (errors)
@@ -171,7 +168,7 @@ Todo parse(std::string_view text, std::vector<ParseError>* errors, std::string_v
         Item item;
         item.action = *action;
         if (item.isCommit()) {
-            if (item.action == Action::Fixup && (startsWith(rest, "-C") || startsWith(rest, "-c"))) {
+            if (item.action == Action::Fixup && (rest.starts_with("-C") || rest.starts_with("-c"))) {
                 item.fixup = rest[1] == 'C' ? FixupMessage::Use : FixupMessage::Edit;
                 rest = trimLeft(rest.substr(2)); // Git needs no space before the id
             }
@@ -182,13 +179,13 @@ Todo parse(std::string_view text, std::vector<ParseError>* errors, std::string_v
             }
             // Git ≥ 2.44 writes "# subject", older versions the bare subject.
             if (trailing(rest))
-                rest = trimLeft(rest.substr(startsWith(rest, comment) ? comment.size() : 1));
+                rest = trimLeft(rest.substr(rest.starts_with(comment) ? comment.size() : 1));
             item.subject = std::string(rest);
         } else if (item.action == Action::Break) {
             // Takes no argument.
         } else if (item.action == Action::Reset || item.action == Action::Merge) {
             // reset <label> [# subject]; merge [-C|-c <commit>] <label>... [# subject]
-            if (item.action == Action::Merge && (startsWith(rest, "-C") || startsWith(rest, "-c"))) {
+            if (item.action == Action::Merge && (rest.starts_with("-C") || rest.starts_with("-c"))) {
                 item.fixup = rest[1] == 'C' ? FixupMessage::Use : FixupMessage::Edit;
                 rest = trimLeft(rest.substr(2));
                 item.commit = std::string(nextWord(rest));
@@ -198,7 +195,7 @@ Todo parse(std::string_view text, std::vector<ParseError>* errors, std::string_v
                 }
             }
             std::vector<std::string> names;
-            if (item.action == Action::Reset && startsWith(rest, kNewRoot)) {
+            if (item.action == Action::Reset && rest.starts_with(kNewRoot)) {
                 names.emplace_back(kNewRoot);
                 rest = trimLeft(rest.substr(std::string_view(kNewRoot).size()));
                 if (!rest.empty() && !trailing(rest)) {
@@ -212,7 +209,7 @@ Todo parse(std::string_view text, std::vector<ParseError>* errors, std::string_v
                 while (!rest.empty() && !trailing(rest))
                     nextWord(rest); // Git reads the first word only
             if (trailing(rest))
-                item.subject = std::string(trimLeft(rest.substr(startsWith(rest, comment) ? comment.size() : 1)));
+                item.subject = std::string(trimLeft(rest.substr(rest.starts_with(comment) ? comment.size() : 1)));
             if (names.empty()) {
                 fail(std::string("missing arguments for ") + actionName(item.action));
                 continue;
@@ -305,7 +302,7 @@ std::vector<git_oid> remoteTips(git_repository* repo)
 {
     std::vector<git_oid> tips;
     forEachReference(repo, [&](git_reference* ref) {
-        if (startsWith(git_reference_name(ref), "refs/remotes/") && git_reference_type(ref) == GIT_REFERENCE_DIRECT)
+        if (std::string_view(git_reference_name(ref)).starts_with("refs/remotes/") && git_reference_type(ref) == GIT_REFERENCE_DIRECT)
             tips.push_back(*git_reference_target(ref));
         return true;
     });
@@ -556,7 +553,7 @@ Todo mergesTodo(git_repository* repo, Context& context, const std::vector<std::s
     std::map<std::string, std::string> decoration;
     forEachReference(repo, [&](git_reference* ref) {
         const std::string name = git_reference_name(ref);
-        if (startsWith(name, "refs/heads/") && git_reference_type(ref) == GIT_REFERENCE_DIRECT) {
+        if (name.starts_with("refs/heads/") && git_reference_type(ref) == GIT_REFERENCE_DIRECT) {
             std::string& d = decoration[toHex(*git_reference_target(ref))];
             if (name.substr(11) > d)
                 d = name.substr(11);
@@ -580,11 +577,11 @@ Todo mergesTodo(git_repository* repo, Context& context, const std::vector<std::s
             continue;
         }
         std::string fromMessage = title;
-        const size_t q1 = startsWith(title, "Merge ") ? title.find('\'', 6) : std::string::npos;
+        const size_t q1 = title.starts_with("Merge ") ? title.find('\'', 6) : std::string::npos;
         const size_t q2 = q1 == std::string::npos ? q1 : title.find('\'', q1 + 1);
         if (q2 != std::string::npos) {
             fromMessage = title.substr(q1 + 1, q2 - q1 - 1);
-        } else if (startsWith(title, "Merge pull request ")) {
+        } else if (title.starts_with("Merge pull request ")) {
             if (const size_t from = title.find(" from ", 19); from != std::string::npos)
                 fromMessage = title.substr(from + 6);
         }
@@ -691,7 +688,7 @@ Context read(git_repository* repo, const ReadOptions& options)
         if (!headId)
             throw std::runtime_error("HEAD has no commits yet");
         tip = *headId;
-        context.tipRef = startsWith(headRef, "refs/heads/") ? headRef : std::string();
+        context.tipRef = headRef.starts_with("refs/heads/") ? headRef : std::string();
         context.tipIsHead = true;
     } else if (git_reference_name_to_id(&tip, repo, ("refs/heads/" + options.tip).c_str()) == 0) {
         context.tipRef = "refs/heads/" + options.tip;
@@ -756,7 +753,7 @@ Context read(git_repository* repo, const ReadOptions& options)
     // Branches in the range, and those checked out in other worktrees.
     forEachReference(repo, [&](git_reference* ref) {
         const std::string name = git_reference_name(ref);
-        if (startsWith(name, "refs/heads/") && git_reference_type(ref) == GIT_REFERENCE_DIRECT) {
+        if (name.starts_with("refs/heads/") && git_reference_type(ref) == GIT_REFERENCE_DIRECT) {
             const std::string target = toHex(*git_reference_target(ref));
             if (context.commits.count(target))
                 context.branchesAt[target].push_back(name);
@@ -782,7 +779,7 @@ Context read(git_repository* repo, const ReadOptions& options)
         std::vector<git_oid> branchTips;
         forEachReference(repo, [&](git_reference* ref) {
             const std::string name = git_reference_name(ref);
-            if (!startsWith(name, "refs/heads/") || git_reference_type(ref) != GIT_REFERENCE_DIRECT || name == context.tipRef)
+            if (!name.starts_with("refs/heads/") || git_reference_type(ref) != GIT_REFERENCE_DIRECT || name == context.tipRef)
                 return true;
             const git_oid branchTip = *git_reference_target(ref);
             if (context.commits.count(toHex(branchTip)))
@@ -938,7 +935,7 @@ void readGitList(git_repository* repo, std::string_view todoText, Context& conte
     }
     forEachReference(repo, [&](git_reference* ref) {
         const std::string refName = git_reference_name(ref);
-        if (startsWith(refName, "refs/heads/") && git_reference_type(ref) == GIT_REFERENCE_DIRECT) {
+        if (refName.starts_with("refs/heads/") && git_reference_type(ref) == GIT_REFERENCE_DIRECT) {
             const std::string target = toHex(*git_reference_target(ref));
             if (context.commits.count(target))
                 context.branchesAt[target].push_back(refName);
@@ -951,7 +948,7 @@ void readGitList(git_repository* repo, std::string_view todoText, Context& conte
 std::string refFromHeadName(const std::string& headName)
 {
     const std::string name = std::string(trimRight(trimLeft(headName)));
-    return startsWith(name, "refs/heads/") ? name : std::string();
+    return name.starts_with("refs/heads/") ? name : std::string();
 }
 
 } // namespace
@@ -1000,7 +997,7 @@ Context readStarting(git_repository* repo, std::string_view todoText, const std:
 int firstWithPrefix(const std::map<std::string, size_t>& rows, std::string_view prefix)
 {
     int found = -1;
-    for (auto it = rows.lower_bound(std::string(prefix)); it != rows.end() && startsWith(it->first, prefix); ++it) {
+    for (auto it = rows.lower_bound(std::string(prefix)); it != rows.end() && it->first.starts_with(prefix); ++it) {
         if (it->first.empty())
             continue;
         if (found < 0 || it->second < static_cast<size_t>(found))
@@ -1039,9 +1036,9 @@ void autosquash(Todo& todo, const Context& context)
                 found = firstWithPrefix(bySubject, target);
             if (found >= 0) {
                 rearranged = true;
-                if (startsWith(subject, "fixup!")) {
+                if (subject.starts_with("fixup!")) {
                     item.action = Action::Fixup;
-                } else if (startsWith(subject, "amend!")) {
+                } else if (subject.starts_with("amend!")) {
                     item.action = Action::Fixup;
                     item.fixup = FixupMessage::Use;
                 } else {
@@ -1170,7 +1167,7 @@ std::string keptMessage(const Todo& todo, const Group& group, const Context& con
         if (item.action != Action::Fixup || item.fixup == FixupMessage::None)
             continue;
         std::string message = messageOf(context, item);
-        if (startsWith(message, "amend!")) {
+        if (message.starts_with("amend!")) {
             size_t pos = message.find('\n');
             pos = pos == std::string::npos ? message.size() : pos + 1;
             while (pos < message.size() && message[pos] == '\n')
@@ -1374,7 +1371,7 @@ std::vector<Issue> validate(const Todo& todo, const Context& context)
             if (trimLeft(item.arg).empty())
                 add(Severity::Error, Code::EmptyExec, row, "exec needs a command");
         } else if (item.action == Action::UpdateRef) {
-            if (!startsWith(item.arg, "refs/"))
+            if (!item.arg.starts_with("refs/"))
                 add(Severity::Error, Code::BadRef, row, "update-ref requires a fully qualified refname e.g. refs/heads/" + item.arg);
             else if (!updated.insert(item.arg).second)
                 add(Severity::Error, Code::BadRef, row, "'" + item.arg + "' is already updated by an earlier row");
@@ -1480,7 +1477,7 @@ std::vector<Issue> validate(const Todo& todo, const Context& context)
             }
             if (own.empty() || std::any_of(own.begin(), own.end(), [&](const std::string& c) { return kept.count(c) > 0; }))
                 return;
-            const std::string name = startsWith(ref, "refs/heads/") ? ref.substr(11) : ref;
+            const std::string name = ref.starts_with("refs/heads/") ? ref.substr(11) : ref;
             add(Severity::Warning, Code::BranchLosesCommits, row, "every commit of branch '" + name + "' is dropped");
         };
         if (!context.tipRef.empty())

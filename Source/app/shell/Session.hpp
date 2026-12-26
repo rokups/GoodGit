@@ -261,7 +261,6 @@ public:
     void showDropStashDialog(int index, const core::Oid& commit);
     void showClearStashesDialog();
     void showDeleteFilesDialog(std::vector<std::string> paths);
-    void showBranchFromCommitDialog(const std::string& commit);
     // Worktrees (WorktreeDialogs.cpp). Add…: `mode` 0 new branch, 1 existing branch `preset`,
     // 2 detached at `preset`.
     void showAddWorktreeDialog(int mode = 0, const std::string& preset = {});
@@ -286,7 +285,6 @@ public:
     TagsPanel& tags() { return *m_tags; }
     RepositoriesPanel& repositories() { return *m_repositories; }
     ReflogPanel& reflog() { return *m_reflog; }
-    OperationsPanel& operationsPanel() { return *m_operationsPanel; }
     // The interactive rebase todo editor (shown while a todo is open).
     RebasePanel& rebase() { return *m_rebase; }
 

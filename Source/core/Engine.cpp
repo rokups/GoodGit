@@ -8,7 +8,6 @@
 #include <libgg/Conflicts.hpp>
 #include <libgg/GitRunner.hpp>
 #include <libgg/Journal.hpp>
-#include <libgg/Legacy.hpp>
 #include <libgg/Operation.hpp>
 #include <libgg/Reconcile.hpp>
 #include <libgg/Thread.hpp>
@@ -211,16 +210,6 @@ RequestId Engine::open()
         simulateLatency(job.token);
         job.worker.resetRepo();
         git_repository* repo = job.repo();
-        // What older versions left (managed git hooks, refs/gg/* but the keep refs): removed silently, not journaled.
-        {
-            const gg::LegacyMigration migration = gg::migrateLegacy(repo);
-            if (migration.hooksRemoved)
-                spdlog::info("uninstalled the managed git hooks of an older version");
-            if (migration.refsDeleted > 0)
-                spdlog::info("removed {} leftover refs/gg/* refs of the old gg", migration.refsDeleted);
-            if (!migration.error.empty())
-                spdlog::warn("{}", migration.error);
-        }
         SnapshotPtr snap = readSnapshot(repo, ++m_generation, job.token);
         gg::throwIfCancelled(job.token);
         {
@@ -412,7 +401,7 @@ RequestId Engine::showMoreHistory(int additional)
     auto state = m_history;
     return submit(Queue::History, "Loading more history", 0, true, [this, state, additional](Job& job) {
         const RequestId id = job.id;
-        historyContinue(job.repo(), *state, state->limit + additional, job.token,
+        historyContinue(job.repo(), *state, std::max(state->limit, state->emitted) + additional, job.token,
             [this, id](std::shared_ptr<HistoryBatch> b) { emit(HistoryEvent{id, std::move(b)}); });
     });
 }
@@ -852,21 +841,26 @@ RequestId Engine::readConfig(std::vector<std::string> keys)
     });
 }
 
+// `git ls-remote <kind>` without a prompt: ggui's credentials dialog is for what the user started.
+static gg::RunResult lsRemote(const std::filesystem::path& cwd, const char* kind, const std::string& remote, const gg::CancelToken& cancel)
+{
+    gg::RunRequest r;
+    r.args = {"git", "ls-remote", kind, "--refs", "--", remote};
+    r.cwd = cwd;
+    r.cancel = cancel;
+    r.env = {{"GIT_ASKPASS", std::nullopt}, {"SSH_ASKPASS", std::nullopt}, {"SSH_ASKPASS_REQUIRE", std::nullopt}};
+    gg::throwIfCancelled(cancel);
+    gg::RunResult res = gg::run(r);
+    gg::throwIfCancelled(cancel);
+    return res;
+}
+
 RequestId Engine::readRemoteTags(std::vector<std::string> remotes)
 {
     return submit(Queue::Remote, "Reading tags on remotes", kSlotRemoteTags, true,
         [this, remotes = std::move(remotes)](Job& job) {
             for (const auto& remote : remotes) {
-                gg::throwIfCancelled(job.token);
-                gg::RunRequest r;
-                r.args = {"git", "ls-remote", "--tags", "--refs", "--", remote};
-                r.cwd = path();
-                r.cancel = job.token;
-                // No prompt: ggui's credentials dialog is for what the user started.
-                r.env = {{"GIT_ASKPASS", std::nullopt}, {"SSH_ASKPASS", std::nullopt},
-                    {"SSH_ASKPASS_REQUIRE", std::nullopt}};
-                const gg::RunResult res = gg::run(r);
-                gg::throwIfCancelled(job.token);
+                const gg::RunResult res = lsRemote(path(), "--tags", remote, job.token);
                 RemoteTagsEvent ev;
                 ev.request = job.id;
                 ev.remote = remote;
@@ -883,15 +877,7 @@ RequestId Engine::readRemoteBranches(std::string remote)
 {
     return submit(Queue::Remote, "Reading branches on " + remote, kSlotRemoteBranches, true,
         [this, remote = std::move(remote)](Job& job) {
-            gg::RunRequest r;
-            r.args = {"git", "ls-remote", "--heads", "--refs", "--", remote};
-            r.cwd = path();
-            r.cancel = job.token;
-            // No prompt: ggui's credentials dialog is for what the user started.
-            r.env = {{"GIT_ASKPASS", std::nullopt}, {"SSH_ASKPASS", std::nullopt},
-                {"SSH_ASKPASS_REQUIRE", std::nullopt}};
-            const gg::RunResult res = gg::run(r);
-            gg::throwIfCancelled(job.token);
+            const gg::RunResult res = lsRemote(path(), "--heads", remote, job.token);
             RemoteBranchesEvent ev;
             ev.request = job.id;
             ev.remote = remote;
@@ -980,7 +966,7 @@ void SummaryService::request(const std::vector<std::filesystem::path>& paths)
                 results.push_back(std::move(gone));
             }
         }
-        {
+        if (!token.cancelled()) { // a cancelled read has only a part of the list
             std::lock_guard lock(m_mutex);
             m_results = std::move(results);
         }

@@ -118,6 +118,13 @@ void mergeRefs(Operation& op, const json& updates)
 
 } // namespace
 
+std::string validUtf8(const std::string& text)
+{
+    if (std::all_of(text.begin(), text.end(), [](char c) { return static_cast<unsigned char>(c) < 0x80; }))
+        return text;
+    return json::parse(json(text).dump(-1, ' ', false, json::error_handler_t::replace)).get<std::string>();
+}
+
 Journal::Journal(fs::path commonDir) : m_dir(std::move(commonDir) / "gg"), m_path(m_dir / "journal") { }
 
 std::string Journal::newOperationId()
@@ -223,7 +230,7 @@ bool Journal::Transaction::appendLine(const std::string& line, std::string* erro
 
 bool Writer::begin(const Operation& op, std::string* error)
 {
-    json j{{"v", 1}, {"t", "begin"}, {"op", op.id}, {"src", op.src}, {"label", op.label},
+    json j{{"v", 1}, {"t", "begin"}, {"op", op.id}, {"src", op.src}, {"label", validUtf8(op.label)},
         {"time", op.time ? op.time : nowMs()}, {"wt", op.wt}};
     // The writer: lets a later reader tell an operation whose process is gone from a live one.
     const ProcessInfo self = selfProcess();
@@ -234,7 +241,7 @@ bool Writer::begin(const Operation& op, std::string* error)
     if (op.redo)
         j["redo"] = true;
     if (!op.cmd.empty())
-        j["cmd"] = op.cmd;
+        j["cmd"] = validUtf8(op.cmd);
     return appendLine(j.dump(), error);
 }
 

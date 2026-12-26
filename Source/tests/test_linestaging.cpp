@@ -4,6 +4,10 @@
 #include "shell/App.hpp"
 #include "shell/Session.hpp"
 #include "tests/Harness.hpp"
+#include "util/PatchBuilder.hpp"
+
+#include "core/Readers.hpp"
+#include <libgg/Git2.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -581,6 +585,115 @@ GG_TEST("linestaging", "eol: discarding a line of a CRLF working file (core.auto
     GG_CHECK(s.waitUntil([&] { return s.read(repo, "f.txt") == "one\r\ntwo\r\nthree\r\n"; }));
     s.settle();
     GG_CHECK(s.gitOut(repo, {"diff", "--stat"}).empty());
+}
+
+namespace {
+
+// The lines without their ends, for a comparison that ignores only a missing final newline.
+std::string joined(const std::vector<std::string>& lines)
+{
+    std::string out;
+    for (const auto& l : lines)
+        out += l + "\n";
+    return out;
+}
+
+} // namespace
+
+GG_TEST("linestaging", "every selection of lines gives a patch that git takes, with and without a final newline")
+{
+    using namespace ggui::core;
+    const fs::path repo = s.fixture(Recipe::Empty, "subsets");
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        {"a\nb", "a\nb\nc"}, {"a\nb", "a\nb\nc\n"}, {"a\nb\n", "a\nb"}, {"a\nb\nc", "a\nb"}, {"a\nb", "a\nx\ny"},
+        {"a\nb\n", "a\nx"}, {"a\nb\nc", "x\nb\nz\nq\n"}, {"b", "a\nb"},
+    };
+    int checked = 0;
+    for (size_t c = 0; c < cases.size(); ++c) {
+        const std::string name = "f" + std::to_string(c) + ".txt";
+        s.commitFile(repo, name, cases[c].first, "case");
+        s.write(repo, name, cases[c].second);
+        const auto handle = gg::git2::openRepository(repo);
+        DiffQuery q;
+        q.kind = DiffKind::Unstaged;
+        q.path = name;
+        const DiffPtr diff = readDiff(handle.get(), q, gg::CancelToken::none());
+        GG_REQUIRE(diff && diff->files.size() == 1 && diff->files[0].hunks.size() == 1);
+        const DiffFile& file = diff->files[0];
+        const auto& lines = file.hunks[0].lines;
+        std::vector<int> changed;
+        for (size_t l = 0; l < lines.size(); ++l)
+            if (lines[l].origin == '+' || lines[l].origin == '-')
+                changed.push_back(static_cast<int>(l));
+        for (unsigned mask = 1; mask < (1u << changed.size()); ++mask) {
+            ggui::LineSet selected;
+            for (size_t i = 0; i < changed.size(); ++i)
+                if (mask & (1u << i))
+                    selected.emplace(0, changed[i]);
+            for (const bool reverse : {false, true}) {
+                const std::string& base = reverse ? cases[c].second : cases[c].first;
+                s.write(repo, "base.tmp", base);
+                const std::string blob = s.gitOut(repo, {"hash-object", "-w", "--no-filters", "base.tmp"});
+                s.git(repo, {"update-index", "--cacheinfo", "100644," + blob + "," + name});
+                std::vector<std::string> args{"apply", "--whitespace=nowarn", "--cached"};
+                if (reverse)
+                    args.emplace_back("-R");
+                args.emplace_back("-");
+                const std::string patch = ggui::buildPatch(file, selected, reverse);
+                const auto r = s.gitMayFail(repo, args, patch);
+                std::string got = s.git(repo, {"show", ":" + name}).out;
+                if (!got.empty() && got.back() != '\n')
+                    got += '\n';
+                // "b" without a newline -> "b": the '-' and the '+' are one change (PatchBuilder.cpp).
+                for (size_t l = 0; l < lines.size(); ++l)
+                    for (size_t k = l + 1; k < lines.size() && lines[l].origin == '-' && lines[l].noNewline; ++k)
+                        if (lines[k].text == lines[l].text && !lines[k].noNewline) {
+                            const std::pair<int, int> removed(0, static_cast<int>(l)), again(0, static_cast<int>(k));
+                            if (selected.count(removed) || selected.count(again))
+                                selected.insert({removed, again});
+                        }
+                std::vector<std::string> want;
+                for (size_t l = 0; l < lines.size(); ++l) {
+                    const bool sel = selected.count({0, static_cast<int>(l)}) != 0;
+                    const char o = lines[l].origin;
+                    if (o == ' ' || (o == '+' && sel != reverse) || (o == '-' && sel == reverse))
+                        want.push_back(lines[l].text);
+                }
+                const bool ok = r.ok() && got == joined(want);
+                if (!ok)
+                    ctx->LogError("case %d mask %u reverse %d: %s\n%s\ngot:\n%s", static_cast<int>(c), mask, reverse ? 1 : 0,
+                        r.err.c_str(), patch.c_str(), got.c_str());
+                GG_CHECK(ok);
+                ++checked;
+            }
+        }
+        s.git(repo, {"reset", "-q", "--hard"});
+    }
+    GG_CHECK(checked > 40);
+}
+
+GG_TEST("linestaging", "one line of a renamed file: unstage keeps the rename")
+{
+    using namespace ggui::core;
+    const fs::path repo = s.fixture(Recipe::Empty, "rename-line");
+    const std::string old = "1\n2\n3\n4\n5\n6\n7\n8\n9\n";
+    s.commitFile(repo, "old.txt", old, "base");
+    s.git(repo, {"mv", "old.txt", "new.txt"});
+    s.write(repo, "new.txt", old + "10\n11\n");
+    s.git(repo, {"add", "new.txt"});
+    GG_REQUIRE(s.openRepository(repo));
+    GG_REQUIRE(showFile(s, "Staged", "new.txt"));
+    const DiffFile file = *diffFile(s);
+    GG_REQUIRE(!file.hunks.empty());
+    int line = -1;
+    for (size_t l = 0; l < file.hunks[0].lines.size(); ++l)
+        if (file.hunks[0].lines[l].text == "11")
+            line = static_cast<int>(l);
+    GG_REQUIRE(line >= 0);
+    s.session()->actions().applyPatch("unstage a line", ggui::buildPatch(file, {{0, line}}, true), true, true);
+    s.settle();
+    GG_CHECK_STR_EQ(s.gitOut(repo, {"ls-files"}), "new.txt");
+    GG_CHECK(s.git(repo, {"show", ":new.txt"}).out == old + "10\n");
 }
 
 } // namespace ggtest

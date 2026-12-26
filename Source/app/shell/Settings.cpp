@@ -214,12 +214,8 @@ std::map<std::string, RepoState> repoStateFromJson(const nlohmann::json& j)
 
 } // namespace
 
-nlohmann::json toJson(const SettingsData& d)
+static void listsToJson(const SettingsData& d, nlohmann::json& j)
 {
-    nlohmann::json j;
-    j["version"] = 1;
-    j["uiScale"] = d.uiScale;
-    j["theme"] = d.theme == Theme::Light ? "light" : "dark";
     j["recent"] = d.recent;
     j["repositories"] = nlohmann::json::array();
     for (const auto& e : d.repositories) {
@@ -229,12 +225,20 @@ nlohmann::json toJson(const SettingsData& d)
             item["alias"] = e.alias;
         j["repositories"].push_back(std::move(item));
     }
+}
+
+nlohmann::json toJson(const SettingsData& d)
+{
+    nlohmann::json j;
+    j["version"] = 1;
+    j["uiScale"] = d.uiScale;
+    j["theme"] = d.theme == Theme::Light ? "light" : "dark";
+    listsToJson(d, j);
     j["recentOrder"] = d.recentOrder == RecentOrder::Alphabetical ? "alphabetical" : "recent";
     j["panels"] = d.panels;
     j["nothingStaged"] = d.nothingStaged == NothingStaged::StageAll ? "stage-all"
         : d.nothingStaged == NothingStaged::StageSelected                 ? "stage-selected"
                                                                           : "ask";
-    j["expandStagesOnCheckout"] = d.expandStagesOnCheckout;
     j["expandConflictStages"] = d.expandConflictStages;
     j["submodulesAutoUpdate"] = d.submodulesAutoUpdate;
     j["submodulesAutoInit"] = d.submodulesAutoInit;
@@ -370,7 +374,6 @@ SettingsData fromJson(const nlohmann::json& j, bool* skipped)
     d.nothingStaged = ns == "stage-all" ? NothingStaged::StageAll
         : ns == "stage-selected"        ? NothingStaged::StageSelected
                                         : NothingStaged::Ask;
-    d.expandStagesOnCheckout = jsonBool(j, "expandStagesOnCheckout", false, skipped);
     d.expandConflictStages = jsonBool(j, "expandConflictStages", false, skipped);
     d.submodulesAutoUpdate = jsonBool(j, "submodulesAutoUpdate", true, skipped);
     d.submodulesAutoInit = jsonBool(j, "submodulesAutoInit", false, skipped);
@@ -580,8 +583,10 @@ void Settings::save()
     ownNameIds.swap(m_pendingNameIds);
     for (const auto& key : ownKeys)
         ++m_savingRepoKeys[key];
+    std::vector<ListEdit> listEdits;
+    listEdits.swap(m_pendingListEdits);
     const fs::path file = m_dir / "settings.json";
-    m_io.post([this, file, j = std::move(j), own = std::move(own), ownKeys = std::move(ownKeys),
+    m_io.post([this, file, j = std::move(j), listEdits = std::move(listEdits), own = std::move(own), ownKeys = std::move(ownKeys),
                          ownIds = std::move(ownIds), ownNameIds = std::move(ownNameIds)]() mutable
               -> std::function<void()> {
         // Another ggui process (another worktree, another repository) may have stored repository state since
@@ -590,8 +595,13 @@ void Settings::save()
         bool fromFile = false;
         if (const std::string old = readAll(file); !old.empty()) {
             try {
-                merged = repoStateFromJson(nlohmann::json::parse(old));
+                const nlohmann::json stored = nlohmann::json::parse(old);
+                merged = repoStateFromJson(stored);
                 fromFile = true;
+                SettingsData lists = fromJson(stored);
+                for (const auto& edit : listEdits)
+                    edit(lists);
+                listsToJson(lists, j);
             } catch (const std::exception&) {
             }
         }
@@ -798,53 +808,59 @@ std::vector<size_t> recentDisplayOrder(const std::vector<std::string>& paths, Re
     return idx;
 }
 
+void Settings::editLists(ListEdit edit)
+{
+    edit(m_data);
+    m_pendingListEdits.push_back(std::move(edit));
+    save();
+}
+
 void Settings::addRecent(const std::string& rawPath)
 {
     const std::string path = normalizeRepoPath(rawPath);
     if (path.empty())
         return;
-    auto& r = m_data.recent;
-    std::erase(r, path);
-    r.insert(r.begin(), path);
-    save();
+    editLists([path](SettingsData& d) {
+        std::erase(d.recent, path);
+        d.recent.insert(d.recent.begin(), path);
+    });
 }
 
 void Settings::forgetRecent(const std::string& path)
 {
-    std::erase(m_data.recent, path);
-    std::erase(m_data.recent, normalizeRepoPath(path));
-    save();
+    editLists([path, normalized = normalizeRepoPath(path)](SettingsData& d) {
+        std::erase_if(d.recent, [&](const std::string& r) { return r == path || r == normalized; });
+    });
 }
 
 void Settings::addRepository(const std::string& rawPath)
 {
     const std::string path = normalizeRepoPath(rawPath);
-    if (path.empty())
+    const auto listed = [path](const SettingsData& d) {
+        return std::any_of(d.repositories.begin(), d.repositories.end(), [&](const RepoEntry& e) { return e.path == path; });
+    };
+    if (path.empty() || listed(m_data))
         return;
-    auto& r = m_data.repositories;
-    if (std::any_of(r.begin(), r.end(), [&](const RepoEntry& e) { return e.path == path; }))
-        return;
-    r.push_back({path, std::string()});
-    save();
+    editLists([path, listed](SettingsData& d) {
+        if (!listed(d))
+            d.repositories.push_back({path, std::string()});
+    });
 }
 
 void Settings::removeRepository(const std::string& path)
 {
-    const std::string normalized = normalizeRepoPath(path);
-    std::erase_if(m_data.repositories, [&](const RepoEntry& e) { return e.path == path || e.path == normalized; });
-    save();
+    editLists([path, normalized = normalizeRepoPath(path)](SettingsData& d) {
+        std::erase_if(d.repositories, [&](const RepoEntry& e) { return e.path == path || e.path == normalized; });
+    });
 }
 
 void Settings::setAlias(const std::string& path, const std::string& alias)
 {
-    const std::string normalized = normalizeRepoPath(path);
-    for (auto& e : m_data.repositories) {
-        if (e.path != path && e.path != normalized)
-            continue;
-        e.alias = normalizeAlias(alias);
-        save();
-        return;
-    }
+    editLists([path, normalized = normalizeRepoPath(path), alias = normalizeAlias(alias)](SettingsData& d) {
+        for (auto& e : d.repositories)
+            if (e.path == path || e.path == normalized)
+                e.alias = alias;
+    });
 }
 
 std::vector<RecentName> uniqueRecentNames(const std::vector<std::string>& paths)

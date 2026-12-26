@@ -205,7 +205,6 @@ by a line. The updater and its threads start the first time the tab is drawn, no
 ### 1.7 One-time prompts on open (N)
 - "git not found / too old" (blocking modal `Git required`): shows the found version and the
   minimum 2.36; buttons *Retry*, *Quit*.
-- No hooks prompt: managed hooks of older versions are removed silently on open (product spec §4.12 B).
 
 ### 1.8 Default dock layout (K + N)
 ```

@@ -1,22 +1,19 @@
 #include "util/PatchBuilder.hpp"
 
+#include "util/Ui.hpp"
+
 #include <cstdio>
 
 namespace ggui {
 
 namespace {
 
-std::string modeText(std::uint32_t mode)
+std::string header(const core::DiffFile& f, bool partial, bool reverse)
 {
-    char buf[16];
-    std::snprintf(buf, sizeof(buf), "%06o", mode);
-    return buf;
-}
-
-std::string header(const core::DiffFile& f, bool partialReverse, bool partialForward)
-{
+    const bool partialReverse = partial && reverse, partialForward = partial && !reverse;
     // (A diff sets both paths, the same unless renamed; a side that does not exist has mode 0.)
-    const std::string& oldPath = f.oldPath;
+    // Selected lines say nothing about the name or the mode of the file: a reverse patch keeps the new ones.
+    const std::string& oldPath = reverse && f.oldMode != 0 && f.newMode != 0 ? f.newPath : f.oldPath;
     const std::string& newPath = f.newPath;
     // A partial reverse of a new file (or a partial forward of a deletion) is a plain modification.
     const bool added = f.oldMode == 0 && !partialReverse;
@@ -26,7 +23,7 @@ std::string header(const core::DiffFile& f, bool partialReverse, bool partialFor
         h += "new file mode " + modeText(f.newMode) + "\n";
     else if (deleted)
         h += "deleted file mode " + modeText(f.oldMode) + "\n";
-    else if (f.oldMode != f.newMode && f.oldMode != 0 && f.newMode != 0)
+    else if (!partial && !reverse && f.oldMode != f.newMode && f.oldMode != 0 && f.newMode != 0)
         h += "old mode " + modeText(f.oldMode) + "\nnew mode " + modeText(f.newMode) + "\n";
     if (oldPath != newPath && !added && !deleted)
         h += "rename from " + oldPath + "\nrename to " + newPath + "\n";
@@ -51,17 +48,24 @@ std::string buildPatch(const core::DiffFile& file, LineSet selected, bool revers
 {
     if (file.linesCut)
         return {}; // a cut line is not the real text: a patch with it would corrupt a file
-    // A changed last line without newline moves together with its counterpart.
+    // An old last line without a newline that is also in the new text ("b" -> "b\n"): the pair of '-' and '+' is
+    // one change. Alone, one of them would drop or repeat the line.
     for (size_t h = 0; h < file.hunks.size(); ++h) {
         const auto& lines = file.hunks[h].lines;
-        bool eofSelected = false;
-        for (size_t l = 0; l < lines.size(); ++l)
-            if (lines[l].noNewline && lines[l].origin != ' ' && selected.count({static_cast<int>(h), static_cast<int>(l)}))
-                eofSelected = true;
-        if (eofSelected)
-            for (size_t l = 0; l < lines.size(); ++l)
-                if (lines[l].noNewline && lines[l].origin != ' ')
-                    selected.emplace(static_cast<int>(h), static_cast<int>(l));
+        for (size_t l = 0; l < lines.size(); ++l) {
+            if (lines[l].origin != '-' || !lines[l].noNewline)
+                continue;
+            const auto added = selected.lower_bound({static_cast<int>(h), static_cast<int>(l) + 1});
+            const bool addsAfter = added != selected.end() && added->first == static_cast<int>(h);
+            for (size_t k = l + 1; k < lines.size(); ++k) {
+                if (lines[k].text != lines[l].text || lines[k].noNewline)
+                    continue;
+                const std::pair<int, int> removed(static_cast<int>(h), static_cast<int>(l)), again(static_cast<int>(h), static_cast<int>(k));
+                if (selected.count(removed) || selected.count(again) || (addsAfter && !reverse))
+                    selected.insert({removed, again});
+                break;
+            }
+        }
     }
     size_t changed = 0;
     for (size_t h = 0; h < file.hunks.size(); ++h)
@@ -91,6 +95,17 @@ std::string buildPatch(const core::DiffFile& file, LineSet selected, bool revers
                 origin = reverse ? ' ' : 0;
             if (origin == 0)
                 continue;
+            // The old last line has no newline. When more lines follow it in the result, it needs one.
+            bool needsNewline = false;
+            if (line.origin == '-' && line.noNewline && sel == reverse)
+                for (size_t k = l + 1; k < hunk.lines.size(); ++k)
+                    needsNewline = needsNewline || (selected.count({static_cast<int>(h), static_cast<int>(k)}) != 0) != reverse;
+            const char* eol = line.crlf || (needsNewline && l > 0 && hunk.lines[l - 1].crlf) ? "\r\n" : "\n";
+            if (needsNewline && !reverse) {
+                text += '-' + line.text + "\n\\ No newline at end of file\n";
+                ++oldCount;
+                origin = '+';
+            }
             if (origin != ' ')
                 changes = true;
             if (origin != '+')
@@ -99,8 +114,8 @@ std::string buildPatch(const core::DiffFile& file, LineSet selected, bool revers
                 ++newCount;
             text.push_back(origin);
             text += line.text;
-            text += line.crlf ? "\r\n" : "\n";
-            if (line.noNewline)
+            text += eol;
+            if (line.noNewline && !needsNewline)
                 text += "\\ No newline at end of file\n";
         }
         if (!changes)
@@ -122,7 +137,7 @@ std::string buildPatch(const core::DiffFile& file, LineSet selected, bool revers
         body += hdr;
         body += text;
     }
-    return any ? header(file, reverse && partial, !reverse && partial) + body : std::string();
+    return any ? header(file, partial, reverse) + body : std::string();
 }
 
 } // namespace ggui

@@ -34,6 +34,8 @@ fs::path workDirOf(const fs::path& installDir)
     return installDir / ".ggui-download";
 }
 
+const char* const kBusy = "Another ggui window checks for an update or has one ready to install.";
+
 void removeAll(const fs::path& path)
 {
     std::error_code ec;
@@ -261,6 +263,22 @@ bool SelfUpdater::cancel()
     return true;
 }
 
+bool SelfUpdater::confirmReady()
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_state != State::Ready) {
+        return false;
+    }
+    std::error_code ec;
+    if (fs::exists(m_script, ec)) {
+        return true;
+    }
+    m_lock.reset();
+    m_error = "The downloaded update is gone. Check for updates again.";
+    m_state = State::Failed;
+    return false;
+}
+
 void SelfUpdater::setState(State to)
 {
     {
@@ -328,6 +346,11 @@ void SelfUpdater::runCheck(gg::CancelToken cancel)
             fetch = m_fetch;
         }
         std::string error;
+        InstallLock folder(m_config.installDir);
+        if (!folder.held()) {
+            fail(kBusy);
+            return;
+        }
         dir = makeWorkDir(error);
         if (dir.empty()) {
             fail(error);
@@ -405,6 +428,11 @@ void SelfUpdater::runDownload(gg::CancelToken cancel, Asset asset)
             fetch = m_fetch;
         }
         std::string error;
+        InstallLock folder(m_config.installDir);
+        if (!folder.held()) {
+            fail(kBusy);
+            return;
+        }
         dir = makeWorkDir(error);
         if (dir.empty()) {
             fail(error);
@@ -441,6 +469,7 @@ void SelfUpdater::runDownload(gg::CancelToken cancel, Asset asset)
                 m_state = State::Available;
             } else {
                 m_script = scriptPath(stage);
+                m_lock.emplace(std::move(folder));
                 m_state = State::Ready;
             }
         }

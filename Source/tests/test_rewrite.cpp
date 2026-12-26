@@ -1659,4 +1659,156 @@ GG_TEST("rewrite", "Drop: a no-op last squash keeps the group message the step c
     git_commit_free(c);
 }
 
+namespace {
+
+// Rewords `commit` (and replays its children) without the UI.
+gg::rewrite::Result rewordNow(Scenario& s, const fs::path& repo, const std::string& commit)
+{
+    const gg::git2::Repository r = gg::git2::openRepository(repo);
+    gg::rewrite::Plan plan = gg::rewrite::replayPlan(r.get(), {commit});
+    for (auto& step : plan.steps)
+        if (step.source == commit)
+            step.message = "Reworded\n";
+    gg::rewrite::Rewriter rewriter(repo);
+    gg::rewrite::Result result = rewriter.compute(plan);
+    std::string error;
+    const bool applied = result.ok && rewriter.apply(plan, result, error);
+    if (!applied)
+        s.ctx->LogError("rewrite: %s %s", result.error.c_str(), error.c_str());
+    GG_CHECK(applied);
+    return result;
+}
+
+// Stands in for gpg: it "signs" everything with a fixed text.
+void useFakeGpg(Scenario& s, const fs::path& repo)
+{
+    const fs::path gpg = Scenario::writeTool(s.root(), "fake-gpg",
+        "#!/bin/sh\ncat > /dev/null\necho '[GNUPG:] SIG_CREATED ' >&2\n"
+        "printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nfake\\n-----END PGP SIGNATURE-----\\n'\n");
+    s.git(repo, {"config", "gpg.program", gpg.generic_string()});
+}
+
+bool isSigned(Scenario& s, const fs::path& repo, const std::string& rev)
+{
+    return s.gitOut(repo, {"cat-file", "commit", rev}).find("\ngpgsig ") != std::string::npos;
+}
+
+} // namespace
+
+GG_TEST("rewrite", "a commit message that is not UTF-8 does not stop the journal and Undo")
+{
+    const fs::path repo = s.fixture(Recipe::Linear);
+    GG_REQUIRE(s.openRepository(repo));
+    s.git(repo, {"commit", "-q", "--allow-empty", "-F", "-"}, "caf\xe9 old\n");
+    const std::string latin = s.head(repo);
+    GG_REQUIRE(s.waitUntil([&] { return s.session()->history().row(ggui::core::Oid::fromHex(latin)) != nullptr; }));
+    selectCommit(s, latin);
+    s.setText("//Change information/##message", "New text");
+    ctx->ItemClick("//Change information/###save_message");
+    GG_REQUIRE(s.waitUntil([&] { return info(s, repo, "HEAD", "%s") == "New text"; }));
+    s.settle();
+    GG_CHECK(s.gitgg(repo, {"op", "log"}).ok());
+    GG_CHECK(s.gitgg(repo, {"undo"}).ok());
+    GG_CHECK_STR_EQ(s.head(repo), latin);
+}
+
+GG_TEST("rewrite", "a replayed commit in another encoding keeps its text")
+{
+    const fs::path repo = s.fixture(Recipe::Linear);
+    const std::string parent = s.head(repo);
+    s.git(repo, {"-c", "i18n.commitEncoding=ISO-8859-1", "commit", "-q", "--allow-empty", "-F", "-"}, "caf\xe9\n");
+    GG_CHECK_STR_EQ(info(s, repo, "HEAD", "%s"), "caf\xc3\xa9");
+    rewordNow(s, repo, parent);
+    GG_CHECK_STR_EQ(info(s, repo, "HEAD~1", "%s"), "Reworded");
+    GG_CHECK_STR_EQ(info(s, repo, "HEAD", "%s"), "caf\xc3\xa9");
+}
+
+GG_TEST("rewrite", "the committer comes from an includeIf that only git understands")
+{
+    const fs::path repo = s.fixture(Recipe::Linear);
+    s.write(s.root(), "work.inc", "[user]\n\tname = Work Name\n\temail = work@example.com\n");
+    s.git(repo, {"remote", "add", "origin", "https://work.example.com/x.git"});
+    s.git(repo, {"config", "includeIf.hasconfig:remote.*.url:https://work.example.com/**.path",
+                    (s.root() / "work.inc").generic_string()});
+    GG_REQUIRE(s.gitOut(repo, {"config", "user.name"}) == "Work Name");
+    rewordNow(s, repo, s.head(repo));
+    GG_CHECK_STR_EQ(info(s, repo, "HEAD", "%cn <%ce>"), "Work Name <work@example.com>");
+}
+
+GG_TEST("rewrite", "commit.gpgSign: rewritten commits are signed again, else the result has a warning")
+{
+    const fs::path repo = s.fixture(Recipe::Linear);
+    useFakeGpg(s, repo);
+    s.git(repo, {"config", "commit.gpgSign", "true"});
+    s.commitFile(repo, "one.txt", "1\n", "One");
+    const std::string one = s.head(repo);
+    s.commitFile(repo, "two.txt", "2\n", "Two");
+    GG_REQUIRE(isSigned(s, repo, "HEAD") && isSigned(s, repo, "HEAD~1"));
+    s.git(repo, {"branch", "stack", one});
+    gg::rewrite::Result result = rewordNow(s, repo, one);
+    GG_CHECK(isSigned(s, repo, "HEAD") && isSigned(s, repo, "HEAD~1"));
+    GG_CHECK(result.signatureWarning().empty());
+    // The ids in the result are the ids of the signed commits.
+    GG_CHECK_STR_EQ(result.mapping[one], s.revParse(repo, "HEAD~1"));
+    GG_CHECK_STR_EQ(result.headAfter, s.head(repo));
+    GG_CHECK_STR_EQ(s.revParse(repo, "stack"), s.revParse(repo, "HEAD~1"));
+    GG_CHECK_STR_EQ(info(s, repo, "HEAD~1", "%s"), "Reworded");
+    // `git gg new` in the middle signs too.
+    GG_CHECK(s.gitgg(repo, {"new", "--before", "HEAD~1", "-m", "Inserted"}).ok());
+    GG_CHECK(isSigned(s, repo, "HEAD") && isSigned(s, repo, "HEAD~1") && isSigned(s, repo, "HEAD~2"));
+
+    s.git(repo, {"config", "commit.gpgSign", "false"});
+    result = rewordNow(s, repo, s.revParse(repo, "HEAD~1"));
+    GG_CHECK(!isSigned(s, repo, "HEAD"));
+    GG_CHECK_EQ(result.lostSignatures, size_t{2});
+    GG_CHECK(!result.signatureWarning().empty());
+}
+
+GG_TEST("rewrite", "a resolution file that cannot be read stops the rewrite")
+{
+    const fs::path repo = s.fixture(Recipe::Linear);
+    const std::string base = s.head(repo);
+    s.commitFile(repo, "b.bin", std::string("a\0b", 3), "bin 1");
+    s.commitFile(repo, "b.bin", std::string("a\0c", 3), "bin 2");
+    const std::string tip = s.head(repo);
+    const gg::git2::Repository r = gg::git2::openRepository(repo);
+    gg::rewrite::Plan plan = gg::rewrite::replayPlan(r.get(), {tip});
+    GG_REQUIRE(plan.steps.size() == 1);
+    plan.steps[0].sourceParents = false;
+    plan.steps[0].parents = {"=" + base};
+    gg::rewrite::Rewriter probe(repo);
+    const gg::rewrite::Result open = probe.compute(plan);
+    GG_REQUIRE(open.unresolved.size() == 1);
+    gg::rewrite::Resolution missing;
+    missing.choice = gg::rewrite::Choice::File;
+    missing.file = (s.root() / "gone.bin").string();
+    plan.resolutions[gg::rewrite::NonTextConflict::key(open.unresolved[0].step, open.unresolved[0].path)] = missing;
+    gg::rewrite::Rewriter rewriter(repo);
+    const gg::rewrite::Result result = rewriter.compute(plan);
+    GG_CHECK(!result.ok);
+    GG_CHECK(result.error.find("gone.bin") != std::string::npos);
+    GG_CHECK_STR_EQ(s.head(repo), tip);
+}
+
+GG_TEST("rewrite", "a cancelled reword keeps the typed message")
+{
+    HeadPathRepo r = makeScopeRepo(s);
+    GG_REQUIRE(s.openRepository(r.path));
+    rewordFromUi(s, r.a, "Reworded A");
+    GG_REQUIRE(s.dialogOpen("Rewrite other branches?"));
+    s.dialogButton("Rewrite other branches?", "Cancel");
+    s.settle();
+    selectCommit(s, r.b);
+    s.settle();
+    selectCommit(s, r.a);
+    s.settle();
+    // The button is on: the field has the draft, not the message of the commit.
+    GG_CHECK(!(ctx->ItemInfo("//Change information/###save_message").ItemFlags & ImGuiItemFlags_Disabled));
+    ctx->ItemClick("//Change information/###save_message");
+    GG_REQUIRE(s.dialogOpen("Rewrite other branches?"));
+    s.dialogButton("Rewrite other branches?", "Only main");
+    GG_CHECK(s.waitUntil([&] { return info(s, r.path, "main~2", "%s") == "Reworded A"; }));
+    s.settle();
+}
+
 } // namespace ggtest

@@ -6,6 +6,7 @@
 #include "shell/Session.hpp"
 #include "tests/Harness.hpp"
 #include <chrono>
+#include <cmath>
 #include <libgg/GitRunner.hpp>
 
 namespace ggtest {
@@ -2254,6 +2255,37 @@ GG_TEST("refs", "the merged answers of a deleted branch leave the session when t
     s.app.dialogs().closeAll();
     s.git(repo, {"branch", "-D", "gone"});
     GG_CHECK(s.waitUntil([&] { return s.session()->branchMergedCount() == base; }));
+}
+
+GG_TEST("refs", "a long tag list draws only the rows near the view")
+{
+    const fs::path repo = s.fixture(Recipe::Linear);
+    std::string updates;
+    const std::string head = s.head(repo);
+    for (int i = 1000; i < 1800; ++i)
+        updates += "create refs/tags/v" + std::to_string(i) + " " + head + "\n";
+    s.git(repo, {"update-ref", "--stdin"}, updates);
+    GG_REQUIRE(s.openRepository(repo));
+    s.showPanel("Tags");
+    ImGuiWindow* w = nullptr;
+    const auto drawn = [&](int i) {
+        const ImGuiTestItemInfo item = ctx->ItemInfo(("//Tags/**/###tag_v" + std::to_string(i)).c_str(), ImGuiTestOpFlags_NoError);
+        if (item.ID != 0)
+            w = item.Window;
+        return item.ID != 0 && item.TimestampMain >= ImGui::GetFrameCount() - 2;
+    };
+    GG_REQUIRE(s.waitUntil([&] { return drawn(1000) || drawn(1799); }));
+    const bool newestFirst = drawn(1799);
+    GG_CHECK(!drawn(newestFirst ? 1000 : 1799));
+    GG_REQUIRE(w != nullptr);
+    const float height = w->ScrollMax.y;
+    ctx->ScrollToBottom(w->ID);
+    ctx->Yield(3);
+    GG_CHECK(drawn(newestFirst ? 1000 : 1799));
+    // (The first row is always drawn: it gives the row height.)
+    GG_CHECK(!drawn(newestFirst ? 1798 : 1001));
+    // The empty space has the height of the rows, so the scroll range does not change.
+    GG_CHECK(std::abs(w->ScrollMax.y - height) < 2.0f);
 }
 
 } // namespace ggtest

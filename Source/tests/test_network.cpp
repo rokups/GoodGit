@@ -1252,4 +1252,20 @@ GG_TEST("network", "a password in a remote URL stays out of the log, the command
     GG_CHECK(s.textShown("//##Tooltip_00", "bob")); // the push URL is hidden too
 }
 
+GG_TEST("network", "push of one tag is refused when the tag points at a conflicted commit")
+{
+    const fs::path repo = s.fixture(Recipe::Conflicted2);
+    const fs::path bare = s.path("tag-origin.git");
+    s.git(s.root(), {"init", "-q", "--bare", "-b", "main", bare.string()});
+    s.track(bare);
+    s.git(repo, {"remote", "add", "origin", fileUrl(bare)});
+    s.git(repo, {"push", "-q", "origin", "main~2:refs/heads/main"});
+    s.git(repo, {"fetch", "-q", "origin"});
+    s.git(repo, {"tag", "v1", "main~1"});
+    GG_REQUIRE(s.openRepository(repo));
+    s.session()->actions().pushTag("origin", "v1");
+    GG_REQUIRE(s.dialogOpen("Push refused"));
+    GG_CHECK(!originHas(s, repo, "refs/tags/v1", s.revParse(repo, "main~1")));
+}
+
 } // namespace ggtest

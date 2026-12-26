@@ -1,4 +1,5 @@
 #include "platform/SelfUpdate.hpp"
+#include "platform/Fetch.hpp"
 
 #include "libgg/GitRunner.hpp"
 #include "util/Sha256.hpp"
@@ -16,6 +17,19 @@
 #include <set>
 #include <system_error>
 #include <thread>
+#include <utility>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 
 namespace ggui::update {
 
@@ -33,16 +47,6 @@ std::string stringField(const nlohmann::json& object, const char* key)
         return {};
     }
     return it->get<std::string>();
-}
-
-bool startsWith(std::string_view text, std::string_view prefix)
-{
-    return text.size() >= prefix.size() && text.compare(0, prefix.size(), prefix) == 0;
-}
-
-bool endsWith(std::string_view text, std::string_view suffix)
-{
-    return text.size() >= suffix.size() && text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
 bool isHex(char c)
@@ -95,7 +99,7 @@ bool parseRelease(std::string_view json, Release& out, std::string& error)
         asset.name = stringField(item, "name");
         asset.url = stringField(item, "browser_download_url");
         const std::string digest = stringField(item, "digest");
-        if (startsWith(digest, kDigestPrefix)) {
+        if (digest.starts_with(kDigestPrefix)) {
             asset.sha256 = digest.substr(kDigestPrefix.size());
         }
         const auto size = item.find("size");
@@ -114,10 +118,10 @@ const Asset* selectAsset(const Release& release, std::string_view packageSystem)
     }
     const std::string suffix = "-" + std::string(packageSystem) + ".zip";
     for (const Asset& asset : release.assets) {
-        if (!startsWith(asset.name, "ggui-") || !endsWith(asset.name, suffix)) {
+        if (!asset.name.starts_with("ggui-") || !asset.name.ends_with(suffix)) {
             continue;
         }
-        if (!startsWith(asset.url, kUrlPrefix) || !isLowerHexDigest(asset.sha256) || asset.size == 0) {
+        if (!asset.url.starts_with(kUrlPrefix) || !isLowerHexDigest(asset.sha256) || asset.size == 0) {
             return nullptr;
         }
         return &asset;
@@ -449,7 +453,7 @@ std::string installProblem(const fs::path& exe)
 #ifdef __linux__
     // Text only, no disk access: a package manager owns /usr, but /usr/local is a manual install.
     const std::string text = exe.lexically_normal().generic_string();
-    if (startsWith(text, "/usr/") && !startsWith(text, "/usr/local/")) {
+    if (text.starts_with("/usr/") && !text.starts_with("/usr/local/")) {
         return "Installed by the package manager. Update it with apt.";
     }
 #endif
@@ -538,12 +542,55 @@ std::string writeScript(const fs::path& stage)
     return {};
 }
 
+InstallLock::InstallLock(const fs::path& installDir)
+{
+#ifdef _WIN32
+    m_file = CreateFileW((installDir / ".ggui-update.lock").c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (m_file == INVALID_HANDLE_VALUE) {
+        m_file = nullptr;
+        m_held = GetLastError() != ERROR_SHARING_VIOLATION;
+    }
+#else
+    m_fd = ::open(installDir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (m_fd >= 0 && ::flock(m_fd, LOCK_EX | LOCK_NB) != 0) {
+        m_held = errno != EWOULDBLOCK;
+    }
+#endif
+}
+
+InstallLock::~InstallLock()
+{
+#ifdef _WIN32
+    if (m_file) {
+        CloseHandle(m_file);
+    }
+#else
+    if (m_fd >= 0) {
+        ::close(m_fd);
+    }
+#endif
+}
+
+InstallLock::InstallLock(InstallLock&& other) noexcept : m_held(other.m_held)
+{
+#ifdef _WIN32
+    m_file = std::exchange(other.m_file, nullptr);
+#else
+    m_fd = std::exchange(other.m_fd, -1);
+#endif
+}
+
 std::optional<std::string> takeResult(const fs::path& installDir)
 {
     const fs::path stage = stageDir(installDir);
     std::error_code ec;
     if (!fs::is_directory(stage, ec)) {
         return std::nullopt;
+    }
+    const InstallLock lock(installDir);
+    if (!lock.held()) {
+        return std::nullopt; // the stage of another ggui that waits for "Restart now"
     }
     std::optional<std::string> result;
     {
@@ -583,13 +630,6 @@ constexpr mz_uint kModeTypeMask = 0170000;
 constexpr mz_uint kModeFile = 0100000;
 constexpr mz_uint kModeDir = 0040000;
 constexpr auto kVersionTimeout = std::chrono::seconds(20);
-
-// gg::run reads its arguments as UTF-8.
-std::string pathUtf8(const fs::path& path)
-{
-    const auto text = path.u8string();
-    return std::string(text.begin(), text.end());
-}
 
 // A Windows device name, with or without an extension: Windows opens the device, not a file.
 bool isReservedName(const std::string& part)
@@ -933,7 +973,7 @@ std::string checkVersion(const fs::path& gitGg, std::chrono::milliseconds timeou
     if (result.cancelled) {
         return "The new git-gg did not answer in time.";
     }
-    if (!result.ok() || !startsWith(result.out, "git gg ")) {
+    if (!result.ok() || !result.out.starts_with("git gg ")) {
         return "The new git-gg gives a wrong version answer.";
     }
     return {};

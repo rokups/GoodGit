@@ -20,12 +20,11 @@ scripts and code comments cite them.
   libgit2 does reads, the graph, diff and blame, and in-memory rewrites and conflict merging.
   `git` ≥ 2.36 is a runtime requirement (G2).
 - **No managed hooks** (H1): plain `git` is journaled by the reconciler from reflogs and ref
-  snapshots (§4.12 B). Hooks of older installs are removed silently on open.
+  snapshots (§4.12 B).
 - **Pushing commits with first-class conflicts is always refused** by ggui. Plain `git push` is
   not guarded (P1).
 - **Undo** restores refs and the index. It updates the working tree only when nothing is
   lost; otherwise it refuses or offers to stash first (U1).
-- Leftover `refs/gg/*` from the old gg, except `refs/gg/keep/*`: **deleted automatically and silently** on open, in ggui and git-gg (C3).
 - Platforms for the first release: **Linux and Windows**. macOS comes later.
 - **Tests are complete integration tests only, run through Dear ImGui Test Engine in the
   real `ggui` binary.** There are no unit tests and no GoogleTest. The goals are **every
@@ -91,7 +90,7 @@ layer that wraps libgit2.
   error-to-exception or error-to-`expected` check, OID/string conversion, and small
   iterator adaptors. They are conveniences, not an abstraction boundary.
 - **libgg holds only code that both `ggui` and `git-gg` need**: the undo journal,
-  conflict-marker parser/writer and N-way term merge, `new`, the reconciler (plain git into the journal), the legacy hook removal, the git process
+  conflict-marker parser/writer and N-way term merge, `new`, the reconciler (plain git into the journal), the git process
   runner, and the libgit2 helpers. Everything else lives in `ggui_core`.
 - **Git access rules (decision G2):**
   - **Reads use libgit2:** snapshot, history walk, diff, blame, reflog, stash list,
@@ -191,7 +190,6 @@ Legend: **K** = keep as is. **M** = keep the UI entry point but map it to Git se
   Update the tagline to Git wording.
 - **K** Auto-open argv[1], otherwise the most recent repository that still exists.
 - **N** On open, show the one-time prompt "git not found / too old" (G2), which is blocking.
-  Managed hooks of older versions (H1) and old gg refs (C3) are removed silently, without a prompt.
 - **K** Main menu:
   - **Repository:** Open… (Ctrl+O), Initialize…, Clone…, Recent ▸ (filterable; shows
     branch, upstream and ahead/behind), Open working directory, Copy path, Close repository
@@ -427,7 +425,8 @@ the History panel list newly conflicted commits. See §5, decision R1.
 - **N** When viewing unstaged changes: **Stage line(s) / Stage hunk / Discard line(s) /
   Discard hunk**. When viewing staged changes: **Unstage line(s) / Unstage hunk**. Buttons
   appear in each hunk's row, as in gitfourchette. A hunk row shows only the function context,
-  never the `@@` line ranges.
+  never the `@@` line ranges. The line and hunk actions are off while the view ignores whitespace: git refuses
+  a patch from that view.
 - **N** Diff of a stash entry: its working-tree part and its index part. Show untracked files
   as a third part when the stash has them.
 
@@ -726,7 +725,8 @@ commit is conflicted is a pure function of its tree.
 user's hooks natively. For in-memory rewrites, git runs `reference-transaction` natively
 through `git update-ref --stdin`. ggui runs `post-rewrite` and `post-checkout` (and
 `pre-rebase` before a rebase-like rewrite) through `git hook run`, with Git's arguments and
-stdin.
+stdin. With `commit.gpgSign` on, git signs the new commits of a rewrite. With it off, a signed
+commit loses its signature, and ggui and `git gg` show a warning.
 - A failing blocking hook aborts the operation, and its output is shown in an error popup.
 - Commit dialogs get a "Skip hooks" checkbox (`--no-verify`).
 
@@ -746,12 +746,7 @@ Undo, and in `git gg op log`. Format and rules: `docs/spec/undo-journal.md` §4.
   are one operation. `checkout --detach <branch>` looks like a checkout of a commit. Reftable
   repositories are not supported. The first time a repository is opened there is nothing to
   replay: Undo starts from then. Plain `git push` is not guarded (§4.10, P1).
-- **Migration of older installs (H1).** On open (ggui, and every `git gg` command that opens a
-  repository), managed hooks of older versions are uninstalled silently: previous hooks are
-  restored byte-exact (config-defined and wrapper modes), and `refs/gg/*` is deleted except `refs/gg/keep/*` (C3). No
-  prompt, nothing is kept. `git gg hook …` stays as a silent exit-0 no-op for stale installs;
-  `git gg hooks install|status` print "managed hooks were removed; Undo covers plain git without
-  them"; `git gg hooks uninstall` runs the uninstall.
+- `git gg hook …` stays as a silent exit-0 no-op: a hook that an old version installed can still call it.
 - The journal is append-only and locked, with the same lock rules as Git's ref locks. A
   corrupt or partly written journal is skipped, never fatal. Plain git never depends on ggui:
   nothing of ggui runs inside it.
@@ -865,6 +860,8 @@ Updates (UI spec §1.6.1).
   system is `linux-<arch>`, `windows-x64-mingw` or `windows-x64-msvc`) and stages it in
   `<install>/.ggui-update`. The update is then *ready*. Nothing changes in the install folder
   until the user restarts.
+- **One at a time.** One ggui process at a time can check, download or keep a *ready* update in an install
+  folder. Another process shows an error and changes nothing.
 - **Restart.** *Restart to update* opens a form with *Restart now* and *Later*. *Restart now* closes
   ggui. On the way out, ggui starts the update script from the stage folder as a detached process
   and passes its own process id. The script waits for ggui to end, swaps `ggui` and `git-gg` for the
@@ -883,7 +880,7 @@ Updates (UI spec §1.6.1).
   the stage path.
 - **Security.**
   - HTTPS only. Every backend refuses other schemes, follows at most 5 redirects and only to
-    HTTPS, has timeouts and a byte limit, and can be cancelled.
+    HTTPS (`wget` cannot limit the scheme of a redirect), has timeouts and a byte limit, and can be cancelled.
   - The asset URL must start with `https://github.com/rokups/GoodGit/releases/download/`. The
     release must give a `sha256:` digest and a size for the asset; an asset without them is not
     offered.
@@ -915,7 +912,7 @@ Updates (UI spec §1.6.1).
 | R1 | Rewriting history that conflicts | Do rewrites in memory. **Text conflicts** become in-file first-class conflicts and the rewrite continues. **Non-text conflicts** are resolved in the pre-flight dialog before anything is written (§4.10). A ggui rewrite never leaves a native sequencer state, **except** an interactive rebase the user runs with the native engine (R3). Only failures outside content conflicts abort the rewrite with nothing changed: locked refs, worktree collisions, hook rejection, I/O errors. **Experimental:** all of this applies only when `gg.firstClassConflicts` is on (off by default). Off, merge, rebase, interactive rebase, cherry-pick and revert run as plain git; any other rewrite that would conflict is refused, with nothing changed (§4.10) |
 | K1 (confirmed) | Which conflicts may be first-class | Text content only. Binary, filtered (LFS), mode, type, delete and rename conflicts must be resolved immediately (§4.10 table) |
 | M1 | Marker format | Standard Git diff3 markers for two-sided conflicts, with the base always present. Extended alternating side and base sections for N sides. Marker length grows to avoid ambiguity. Edge cases (final newline, CRLF, empty sides) are encoded in-band. The spec defines the grammar formally; there is **no** separate storage |
-| H1 (confirmed) | Hooks | The user's hooks run through git natively (G2). **No managed hooks**: plain git is journaled from reflogs and ref snapshots by the reconciler (§4.12 B, undo-journal §4). Older installs' hooks are removed silently on open |
+| H1 (confirmed) | Hooks | The user's hooks run through git natively (G2). **No managed hooks**: plain git is journaled from reflogs and ref snapshots by the reconciler (§4.12 B, undo-journal §4). ggui does not remove the hooks of installs from before 2026-10 |
 | R3 (confirmed) | Interactive rebase engine | **In-memory by default** (pick, reword, squash, fixup, drop, update-ref, reorder): atomic, undoable as one operation, conflicts become first-class. **Native `git rebase -i`** when the todo has `edit`/`break`/`exec` or the user asks for it: the todo and messages are fed through `GIT_SEQUENCE_EDITOR`/`GIT_EDITOR`, and stops use the native in-progress UI. The editor always shows which engine will run and why |
 | R2 | Which descendants get rebased | Descendants reachable from local branches that contain the rewritten commit, plus a detached HEAD. Never move remote-tracking refs. Refuse to move branches checked out in other worktrees unless the user confirms |
 | C1 | Commit when nothing is staged | Configurable. Default: prompt "Stage all and commit?" |
@@ -923,7 +920,7 @@ Updates (UI spec §1.6.1).
 | G1 | Filter drivers (LFS etc.) | **Not needed.** Checkout, add and staging go through `git`, which runs the filters. In-memory rewrites work on stored (clean) blobs, and conflicts in filtered files must be resolved immediately (K1) |
 | G2 (confirmed) | Git access | Hybrid: libgit2 for reads and in-memory rewrites; `git` CLI for every mutation plain git has; ref moves after a rewrite go through one `git update-ref --stdin`. Minimum **git 2.36** (for `git hook run`), checked on startup with a clear error |
 | P1 (confirmed) | Push with conflicts | Always refused by ggui; plain `git push` is not guarded |
-| C3 (confirmed) | Leftover `refs/gg/*` from the old gg | On open (ggui and git-gg), delete them, except `refs/gg/keep/*` (K2), automatically and silently with one `git update-ref --no-deref --stdin`, with no prompt, no backup branches and no setting. The deletion is not journaled (the journal records no `refs/gg/*` but the keep refs), so it cannot be undone. Nothing is kept |
+| C3 (changed) | Leftover `refs/gg/*` from the old gg | ggui and git-gg do not delete them any more. The journal ignores them, except `refs/gg/keep/*` (K2) |
 | X1 (confirmed) | Platforms | First release: **Linux and Windows** (MinGW-static and MSVC presets). macOS later: it needs the SDL_GPU MSL/Metal path, signing and a preset |
 | I1 | CLI name | Ship the executable as `git-gg` so Git's subcommand lookup finds it as `git gg` |
 | K2 | Keeping the commits made through ggui or git-gg on a detached HEAD | **Keep refs**: `refs/gg/keep/<full hex commit id>`, a direct ref to that same commit (the only private refs; the journal tracks them, unlike the rest of `refs/gg/*`). **Invariant K**, restored by one `git update-ref --no-deref --stdin` (nothing runs when it already holds; two, deletions first, when a malformed ref lies below a name to create): with A the commits `refs/heads/*`, `refs/remotes/*` and `refs/tags/*` reach (tags peeled), the keep refs are the tips of (existing keep refs ∪ the commits the caller names) that A does not reach: a commit a branch or tag reaches (graduation: creating a branch on a kept commit drops its keep ref) or that is an ancestor of another kept commit loses its ref. Malformed refs under the prefix (another name, a symbolic ref) are repaired or deleted. The library has it (`libgg/Keep.hpp`). It runs after every operation, before the operation's after-values are read (skipped while a native rebase is stopped, unless the operation names commits to keep), and at the end of every reconcile pass; the maintenance does not look at the HEADs of the worktrees. A commit is kept because a ggui or git-gg operation created it on a detached HEAD, never because a detached HEAD sits on it: an operation that creates commits (Commit, also of the working tree and with conflicts, amend, also Amend and continue, New commit, merge, pull then push, interactive rebase, Continue, Skip, `git gg new`) names the commit it leaves its worktree's detached HEAD on, when the operation succeeded, HEAD moved in it and no native operation (merge, cherry-pick, revert, rebase, bisect) is in progress afterwards (a rebase stopped when the operation began and over when it ends counts even if HEAD did not move in the last step), a rewrite names the replacement of a kept commit and the commit it puts a detached HEAD on, and Undo names the commits of the keep refs the undone operation deleted. Not kept: a detached HEAD merely on a commit (a checkout through ggui or git), a commit made by plain git on a detached HEAD, a rebase finished in a terminal; such a commit is safe from `gc` while a HEAD is on it and while its reflog entries last afterwards, as any commit in plain Git. A reconcile pass and an operation that names nothing keep no commit that was not kept; they still delete (graduation, an ancestor of another kept commit) and repair (a misnamed ref's commit gets its ref under the right name), and keep refs that exist already stay under the same rules. The creation of a keep ref belongs to the operation when the operation named the commit (also for a rebase finished through ggui, unless a later operation already records that keep ref), and a deletion belongs to the operation the maintenance ran for (also for an operation that continues a rebase begun earlier, unless a later operation already records that keep ref); every other change is an operation of its own, `keep refs`, holding only keep refs. Undo of an operation deletes the keep refs it created and keeps again the commits of those it deleted, unless something reaches them (Redo of that Undo keeps the commit again); a keep ref never makes an operation visible from another worktree. A `keep refs` operation stays in the Operations panel, Undo and Redo pass over it and its Restore item is disabled. A rewrite carries a keep ref to the replacement of its commit (a rewritten commit's new commit; dropping a kept tip keeps its parent, unless a branch or tag reaches it), the way it moves the branches, in the same operation. An amend (the commit dialog) does the same when no native rebase is in progress, the amended commit has a keep ref and no rewrite replaced it (no descendants): the amend deletes that ref in its own operation, so the keep refs are those of the new commit, and Undo brings the old one back. A native rebase finished through ggui (in one step, or by the Continue, Skip or Amend and continue that ends it) replaces the kept commits of its todo list: the finishing step deletes, in the rebase's operation, the keep ref of every kept commit that a pick, edit, reword, squash, fixup, drop or `merge -C/-c` row names (the rows of `rebase-merge/done` and of the remaining todo, read before the step; for a rebase ggui starts, the list it wrote) and that the new HEAD does not reach, among the commits that the tip before the rebase reaches, so the keep refs are those of the new tip; Undo keeps the replaced commits again and Redo deletes them again. A kept commit below the replayed range (`--onto`) keeps its ref. An abort, a rebase of a branch, a rebase of the apply backend (no todo list) and a rebase finished in a terminal delete nothing. Duplicate leaves HEAD detached on the copy and names it, so the copy is kept the same way. The base of a `--onto` rebase of a part of a kept detached history (the upstream, when no other ref reaches it) gets no keep ref; the Rebase panel warns (`###ir_keep_warning`). The warning is a hint: it misses a base that a branch in the replayed range reaches when an `update-ref` row moves that branch, and it shows although the base stays reachable when a replayed commit that no row names keeps its keep ref. |
@@ -943,10 +940,8 @@ git gg undo                # undo last journal operation (ggui, git-gg, or plain
                            # read from the reflogs)
 git gg redo
 git gg op log              # list journal entries
-git gg hooks uninstall     # legacy: removes managed hooks of older versions (§4.12 B);
-                           # `install` and `status` only say they were removed
 git gg hook <hook-name> [ARGS...]
-                           # legacy: silent no-op (exit 0) for stale installs whose
+                           # silent no-op (exit 0) for stale installs whose
                            # hooks still call it
 git gg conflicts [REV]     # list files with first-class conflicts in REV (default
                            # HEAD); exit status 1 when there are any. Scriptable
@@ -1073,14 +1068,11 @@ Rules:
   - Linked worktrees: a plain commit is journaled from that worktree's own reflog; another
     worktree's HEAD is never seen as created or deleted.
   - Undo of a symbolic ref restores it by name.
-- **Hooks and migration:**
+- **Hooks:**
   - User hooks run and their exit codes are respected.
-  - Managed hooks of older versions (config mode, wrapper scripts, relative `core.hooksPath`,
-    linked worktrees) are uninstalled silently on open in ggui and in `git gg`, previous hooks
-    restored byte-exact, and plain git is journaled afterwards; `git gg hook` exits 0 silently;
-    `git gg hooks install|status|uninstall` behave as in §4.12 B.
-- **Stash, remotes, worktrees, blame, reflog, settings, recent repositories, and old gg
-  refs cleanup:** at least one scenario per spec ID.
+  - `git gg hook` exits 0 silently.
+- **Stash, remotes, worktrees, blame, reflog, settings, and recent
+  repositories:** at least one scenario per spec ID.
 - **Responsiveness:**
   - The whole suite runs with the UI-thread assertion on.
   - A frame-time scenario on the large fixture, with slow-git mode, asserts no frame

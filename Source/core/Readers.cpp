@@ -804,9 +804,7 @@ StatusPtr readStatusOnce(git_repository* repo, std::uint64_t generation, const g
         ctx.lastPublish = ctx.start;
 
         git_diff_options opts = GIT_DIFF_OPTIONS_INIT;
-        opts.flags = GIT_DIFF_INCLUDE_UNTRACKED | GIT_DIFF_RECURSE_UNTRACKED_DIRS | GIT_DIFF_INCLUDE_TYPECHANGE
-            | GIT_DIFF_UPDATE_INDEX;
-        opts.flags &= ~static_cast<unsigned>(GIT_DIFF_UPDATE_INDEX); // never write the index from a reader
+        opts.flags = GIT_DIFF_INCLUDE_UNTRACKED | GIT_DIFF_RECURSE_UNTRACKED_DIRS | GIT_DIFF_INCLUDE_TYPECHANGE; // (no GIT_DIFF_UPDATE_INDEX: a reader never writes the index)
         opts.payload = &ctx;
         opts.notify_cb = [](const git_diff* /*sofar*/, const git_diff_delta* d, const char*, void* payload) -> int {
             auto* c = static_cast<Ctx*>(payload);

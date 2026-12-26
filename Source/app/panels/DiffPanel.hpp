@@ -28,8 +28,7 @@ public:
     ~DiffPanel();
 
     // The engine query that shows `row` for `sel`; a commit's file compared with `compare`.
-    static core::DiffQuery queryFor(const Selection& sel, const FileRow& row, const CompareTarget& compare,
-        const core::SnapshotPtr& snapshot);
+    static core::DiffQuery queryFor(const Selection& sel, const FileRow& row, const CompareTarget& compare);
 
     void onSelection(const Selection& sel);
     void showFile(const Selection& sel, const FileRow& row, const CompareTarget& compare);

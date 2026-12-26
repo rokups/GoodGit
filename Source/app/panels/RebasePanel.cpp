@@ -378,6 +378,8 @@ void RebasePanel::undo(bool redo)
         m_onto = m_state.onto; // a todo undo keeps the typed, unapplied text
     from.pop_back();
     std::erase_if(m_selection, [&](size_t row) { return row >= m_state.todo.items.size(); });
+    if (m_anchor && *m_anchor >= m_state.todo.items.size())
+        m_anchor.reset();
     onTodoChanged();
 }
 
@@ -682,6 +684,7 @@ void RebasePanel::setUpdateRefs(bool on)
         }
     });
     m_selection.clear();
+    m_anchor.reset();
 }
 
 void RebasePanel::setAutosquash(bool on)
@@ -696,6 +699,7 @@ void RebasePanel::setAutosquash(bool on)
         s.todo = baseList(s);
     });
     m_selection.clear();
+    m_anchor.reset();
 }
 
 todo::Todo RebasePanel::baseList(const State& s)

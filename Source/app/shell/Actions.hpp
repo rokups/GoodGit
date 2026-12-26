@@ -151,11 +151,9 @@ public:
     void unsetUpstream(const std::string& branch);
     void fastForward(const std::string& branch);
     void createTag(const std::string& name, const std::string& at, const std::string& message);
-    void deleteTag(const std::string& name);
     // Deletes the local tags with one `git update-ref --stdin` call.
     void deleteTags(std::vector<std::string> names);
     void pushTag(const std::string& remote, const std::string& tag);
-    void deleteRemoteTag(const std::string& remote, const std::string& tag);
     // Deletes the tags on one remote with one `git push --delete` call.
     void deleteRemoteTags(const std::string& remote, std::vector<std::string> tags);
     void addRemote(const std::string& name, const std::string& url);
@@ -204,7 +202,10 @@ public:
     // changed commits too, or only the history of HEAD.
     // `follow`: a commit id. When set, the finished event's `result` is its new id (a dropped commit: the id it went onto).
     void rewriteOlder(const std::string& label, PlanBuilder build, Callback done = {}, bool autostash = false, std::string follow = {});
-    void reword(const core::Oid& commit, const std::string& message);
+    // `saved` runs when the new message is in the repository (also for rewordHead and stashReword).
+    void reword(const core::Oid& commit, const std::string& message, std::function<void()> saved = {});
+    // The same for HEAD, by git (an amend): it runs the commit hooks.
+    void rewordHead(const std::string& message, std::function<void()> saved);
     void editAuthor(const core::Oid& commit, const std::string& name, const std::string& email);
     // A detached copy of the commit (or of it and its descendants) on its parent.
     void duplicate(const core::Oid& commit, bool withDescendants);
@@ -299,7 +300,7 @@ public:
     void stashApply(int index, const core::Oid& commit, bool pop, bool restoreIndex);
     void stashDrop(int index, const core::Oid& commit);
     // Rewrites the message of stash@{index} (a new stash commit, same content and position).
-    void stashReword(int index, const core::Oid& commit, const std::string& message);
+    void stashReword(int index, const core::Oid& commit, const std::string& message, std::function<void()> saved = {});
     // Renames stash@{index}: the same commit is stored again with `subject` as the stash list message.
     void stashRename(int index, const core::Oid& commit, const std::string& subject);
     void stashClear();
@@ -386,7 +387,10 @@ void rebaseStep(core::MutationContext& ctx, std::vector<std::string> args);
 // of the rebase owns that case. The new commit gets its keep ref from the operation's maintenance.
 void dropAmendedKeep(core::MutationContext& ctx, const std::string& before);
 
-// Joins paths after "--" for a git command line.
-std::vector<std::string> withPaths(std::vector<std::string> args, const std::vector<std::string>& paths);
+// Runs `git <args>` on exactly these paths (no patterns). The paths go through stdin: a command line with
+// many paths is too long for Windows. `paths` must not be empty.
+void gitWithPaths(core::MutationContext& ctx, std::vector<std::string> args, const std::vector<std::string>& paths);
+// `git clean -f` on exactly these paths, in batches (clean reads no paths from stdin).
+void cleanPaths(core::MutationContext& ctx, const std::vector<std::string>& paths);
 
 } // namespace ggui

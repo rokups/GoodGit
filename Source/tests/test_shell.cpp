@@ -2248,4 +2248,37 @@ GG_TEST("shell", "welcome rows: cached, rebuilt when a recent repository changes
     GG_CHECK(s.app.welcomeRebuilds() > built);
 }
 
+GG_TEST("shell", "two ggui processes: a save keeps the repositories that the other one added")
+{
+    using namespace ggui;
+    const fs::path dir = s.root() / "prefs-shared";
+    fs::create_directories(dir);
+    std::ofstream(dir / "settings.json", std::ios::binary) << R"({"recent":["/old"],"repositories":[{"path":"/old"}]})";
+    AsyncIo ioA, ioB;
+    Settings a(ioA), b(ioB);
+    const auto finish = [](AsyncIo& io) {
+        io.flush();
+        io.pump();
+    };
+    setEnv("GGUI_PREF_PATH", dir.string());
+    a.load(nullptr);
+    b.load(nullptr);
+    setEnv("GGUI_PREF_PATH", (s.root() / "prefs").string());
+    finish(ioA);
+    finish(ioB);
+    a.addRepository("/from-a");
+    a.addRecent("/from-a");
+    finish(ioA);
+    b.addRepository("/from-b");
+    b.addRecent("/from-b");
+    b.removeRepository("/old");
+    finish(ioB);
+    const SettingsData d = fromJson(nlohmann::json::parse(s.read(dir, "settings.json")));
+    std::set<std::string> paths;
+    for (const auto& e : d.repositories)
+        paths.insert(e.path);
+    GG_CHECK(paths == (std::set<std::string>{"/from-a", "/from-b"}));
+    GG_CHECK(std::set<std::string>(d.recent.begin(), d.recent.end()) == (std::set<std::string>{"/from-a", "/from-b", "/old"}));
+}
+
 } // namespace ggtest

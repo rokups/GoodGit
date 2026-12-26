@@ -12,7 +12,6 @@
 #include <libgg/GitRunner.hpp>
 #include <libgg/Journal.hpp>
 #include <libgg/Keep.hpp>
-#include <libgg/Legacy.hpp>
 #include <libgg/Operation.hpp>
 #include <libgg/Reconcile.hpp>
 #include <libgg/Rewrite.hpp>
@@ -556,29 +555,13 @@ GG_TEST("keep", "changes lists the refs created and deleted with their old and n
     GG_CHECK_STR_EQ(created->newValue, x2);
 }
 
-GG_TEST("keep", "legacy cleanup leaves the keep refs and removes every other refs/gg ref")
-{
-    const fs::path repo = s.fixture(Recipe::Linear);
-    const std::string x = detachedCommit(s, repo, "main", "x.txt");
-    GG_CHECK(maintain(repo, {x}).ok);
-    s.git(repo, {"update-ref", "refs/gg/workspaces/x", "main"});
-    s.git(repo, {"update-ref", "refs/gg/commit-aliases", "main"});
-    s.git(repo, {"update-ref", "refs/gg/keeper", "main"}); // not under refs/gg/keep/
-    gg::git2::Repository r = gg::git2::openRepository(repo);
-    const gg::LegacyMigration migration = gg::migrateLegacy(r.get());
-    GG_CHECK(migration.error.empty());
-    GG_CHECK_EQ(migration.refsDeleted, 3);
-    GG_CHECK(gg::trim(s.gitOut(repo, {"for-each-ref", "--format=%(refname)", "refs/gg/"})) == gg::keep::refName(x));
-    GG_CHECK(gg::keep::isKeepRef(gg::keep::refName(x)));
-    GG_CHECK(!gg::keep::isKeepRef("refs/gg/keeper"));
-}
-
 GG_TEST("keep", "the journal tracks refs/gg/keep/* and ignores the rest of refs/gg/")
 {
     GG_CHECK(gg::journal::tracked("refs/heads/main"));
     GG_CHECK(gg::journal::tracked("refs/gg/keep/" + std::string(40, 'a')));
     GG_CHECK(!gg::journal::tracked("refs/gg/other"));
     GG_CHECK(!gg::journal::tracked("refs/gg/keeper"));
+    GG_CHECK(!gg::keep::isKeepRef("refs/gg/keeper"));
     GG_CHECK(!gg::journal::tracked("HEAD"));
     const fs::path repo = s.fixture(Recipe::Linear);
     const std::string x = detachedCommit(s, repo, "main", "x.txt");

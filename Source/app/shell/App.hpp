@@ -128,7 +128,6 @@ public:
     Session* session() { return m_session.get(); }
     Platform& platform() { return m_platform; }
     core::CloneService& clone() { return m_clone; }
-    const GitCheck& gitCheck() const { return m_git; }
     // The todo editor shows a list a waiting `git rebase -i` gets back (sequence.editor).
     bool editingForGit() const { return m_sequenceOpen != 0; }
     bool settingsOpen() const { return m_showSettings; }

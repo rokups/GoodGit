@@ -22,7 +22,9 @@
 #include <cctype>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace ggui {
 
@@ -268,7 +270,7 @@ void ChangesPanel::requestFiles()
     if (m_selection.kind == SelKind::Commit) {
         FileRow commitFiles;
         commitFiles.group = FileGroup::Commit;
-        core::DiffQuery q = DiffPanel::queryFor(effectiveSelection(), commitFiles, compareTarget(), snap);
+        core::DiffQuery q = DiffPanel::queryFor(effectiveSelection(), commitFiles, compareTarget());
         q.path.clear();
         q.withHunks = false;
         m_filesError.clear();
@@ -536,7 +538,7 @@ void ChangesPanel::moveCurrent(int direction)
 
 core::DiffQuery ChangesPanel::patchQuery(const FileRow& row) const
 {
-    core::DiffQuery q = DiffPanel::queryFor(effectiveSelection(), row, compareTarget(), m_session.snapshot());
+    core::DiffQuery q = DiffPanel::queryFor(effectiveSelection(), row, compareTarget());
     q.context = 3;
     q.whitespace = core::Whitespace::Normal;
     return q;
@@ -579,13 +581,18 @@ ChangesPanel::DiscardPlan ChangesPanel::discardPlan(const std::vector<const File
     DiscardPlan plan;
     const auto status = m_session.status();
     const bool unborn = m_session.snapshot()->headUnborn;
-    auto in = [](const std::vector<core::StatusEntry>& list, const std::string& path) {
-        return std::any_of(list.begin(), list.end(), [&](const auto& e) { return e.path == path; });
-    };
+    // (The open file menu asks this each frame: no search per row.)
+    std::unordered_set<std::string_view> stagedPaths, unstagedPaths;
+    if (status && std::any_of(rows.begin(), rows.end(), [](const FileRow* r) { return r->group == FileGroup::Unstaged; }))
+        for (const auto& e : status->staged)
+            stagedPaths.insert(e.path);
+    if (status && std::any_of(rows.begin(), rows.end(), [](const FileRow* r) { return r->group == FileGroup::Staged; }))
+        for (const auto& e : status->unstaged)
+            unstagedPaths.insert(e.path);
     for (const FileRow* r : rows) {
         switch (r->group) {
         case FileGroup::Staged: {
-            if (status && in(status->unstaged, r->path)) {
+            if (unstagedPaths.count(r->path)) {
                 plan.partial = true;
                 break;
             }
@@ -604,7 +611,7 @@ ChangesPanel::DiscardPlan ChangesPanel::discardPlan(const std::vector<const File
             break;
         }
         case FileGroup::Unstaged:
-            if (status && in(status->staged, r->path))
+            if (stagedPaths.count(r->path))
                 plan.partial = true;
             else if (r->submodule)
                 plan.submodules.push_back({r->path, false, r->kind, (r->submoduleState & core::UntrackedContent) != 0});
@@ -632,7 +639,7 @@ void ChangesPanel::drawFileMenu(const FileRow& row)
     const bool worktree = m_selection.kind == SelKind::WorkingTree || m_selection.kind == SelKind::Index;
     const auto rows = actionRows(row);
     std::vector<std::string> stage, unstage, untracked, nativeConflicts,
-        conflicts, existing;
+        conflicts;
     for (const FileRow* r : rows) {
         switch (r->group) {
         case FileGroup::Staged: unstage.push_back(r->path); break;
@@ -650,11 +657,12 @@ void ChangesPanel::drawFileMenu(const FileRow& row)
             break;
         default: break;
         }
-        std::error_code ec;
-        if (!snap->bare && fs::exists(snap->workdir / r->path, ec))
-            existing.push_back(r->path);
     }
-    const bool rowExists = std::find(existing.begin(), existing.end(), row.path) != existing.end();
+    const auto exists = [&](const FileRow* r) {
+        std::error_code ec;
+        return !snap->bare && fs::exists(snap->workdir / r->path, ec);
+    };
+    const bool rowExists = exists(&row);
     if (menuItem(ICON_MS_FILE_OPEN, "Open working-copy file", nullptr, false, free && rowExists))
         actions.openInEditor(row.path);
     if (menuItem(ICON_MS_FOLDER_OPEN, "Open containing folder", nullptr, false, !snap->bare))
@@ -936,8 +944,13 @@ void ChangesPanel::drawFileMenu(const FileRow& row)
             showStashFilesDialog(m_session, paths, anyUntracked, allStaged && !anyUntracked);
     }
     ImGui::Separator();
-    if (worktree && menuItem(ICON_MS_DELETE, "Delete file...", nullptr, false, free && !existing.empty()))
+    if (worktree && menuItem(ICON_MS_DELETE, "Delete file...", nullptr, false, free && std::any_of(rows.begin(), rows.end(), exists))) {
+        std::vector<std::string> existing;
+        for (const FileRow* r : rows)
+            if (exists(r))
+                existing.push_back(r->path);
         m_session.showDeleteFilesDialog(existing);
+    }
     ImGui::EndPopup();
 }
 

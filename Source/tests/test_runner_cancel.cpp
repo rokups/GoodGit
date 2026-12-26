@@ -1,7 +1,6 @@
-// GitRunner cancel and kill (a running child and its children), and HooksLegacy::uninstall (GG-98).
+// GitRunner cancel and kill (a running child and its children).
 #include "libgg/Git2.hpp"
 #include "libgg/GitRunner.hpp"
-#include "libgg/HooksLegacy.hpp"
 #include "tests/Harness.hpp"
 
 #include <atomic>
@@ -61,10 +60,6 @@ bool processGone(long pid)
     return false;
 }
 #endif
-
-// A hook wrapper as the old installer wrote it (the marker line is what uninstall looks for).
-const char* kWrapper =
-    "#!/bin/sh\n# ggui managed hook: runs the ggui hooks runner, then the previous hook (if any).\nexit 0\n";
 
 } // namespace
 
@@ -168,66 +163,6 @@ GG_TEST("runner", "cancel on a copy of the never-cancelled token cancels nothing
     r.args = {"git", "--version"};
     r.cancel.cancel();
     GG_CHECK(!gg::run(r).cancelled);
-}
-
-GG_TEST("hooks", "uninstall leaves a hook that is not ours and succeeds")
-{
-    const fs::path repo = s.fixture(Recipe::Linear);
-    const std::string mine = "#!/bin/sh\n# the user's own hook\nexit 0\n";
-    s.write(repo / ".git" / "hooks", "pre-push", mine);
-    const auto r = gg::git2::openRepository(repo);
-    GG_CHECK(!gg::hooks::installed(r.get()));
-    std::string error;
-    GG_CHECK(gg::hooks::uninstall(r.get(), error));
-    GG_CHECK(error.empty());
-    GG_CHECK_STR_EQ(s.read(repo / ".git", "hooks/pre-push"), mine);
-}
-
-GG_TEST("hooks", "uninstall removes our wrapper and restores the previous hook")
-{
-    const fs::path repo = s.fixture(Recipe::Linear);
-    const std::string theirs = "#!/bin/sh\n# the user's own hook\nexit 3\n";
-    const fs::path hooks = repo / ".git" / "hooks";
-    s.write(hooks, "pre-push", kWrapper);
-    s.write(hooks, "pre-push.gg-previous", theirs);
-    s.write(hooks, "post-commit", kWrapper); // a wrapper without a previous hook
-    const auto r = gg::git2::openRepository(repo);
-    GG_CHECK(gg::hooks::installed(r.get()));
-    std::string error;
-    GG_CHECK(gg::hooks::uninstall(r.get(), error));
-    GG_CHECK(error.empty());
-    GG_CHECK_STR_EQ(s.read(repo / ".git", "hooks/pre-push"), theirs);
-    GG_CHECK(!fs::exists(hooks / "pre-push.gg-previous"));
-    GG_CHECK(!fs::exists(hooks / "post-commit"));
-    GG_CHECK(!gg::hooks::installed(r.get()));
-}
-
-GG_TEST("hooks", "uninstall with no hooks directory succeeds")
-{
-    const fs::path repo = s.fixture(Recipe::Linear);
-    fs::remove_all(repo / ".git" / "hooks");
-    const auto r = gg::git2::openRepository(repo);
-    GG_CHECK(!gg::hooks::installed(r.get()));
-    std::string error;
-    GG_CHECK(gg::hooks::uninstall(r.get(), error));
-    GG_CHECK(error.empty());
-}
-
-GG_TEST("hooks", "uninstall removes the config entries and the runner, and keeps other config")
-{
-    const fs::path repo = s.fixture(Recipe::Linear);
-    s.git(repo, {"config", "--local", "hook.ggui-pre-push.command", "true"});
-    s.git(repo, {"config", "--local", "hook.ggui-pre-push.event", "pre-push"});
-    s.git(repo, {"config", "--local", "hook.other.command", "true"});
-    s.write(repo / ".git" / "gg" / "hooks", "run", "#!/bin/sh\nexit 0\n");
-    const auto r = gg::git2::openRepository(repo);
-    GG_CHECK(gg::hooks::installed(r.get()));
-    std::string error;
-    GG_CHECK(gg::hooks::uninstall(r.get(), error));
-    GG_CHECK(error.empty());
-    GG_CHECK(!fs::exists(repo / ".git" / "gg" / "hooks"));
-    GG_CHECK(s.gitMayFail(repo, {"config", "--get", "hook.ggui-pre-push.command"}).out.empty());
-    GG_CHECK(!s.gitMayFail(repo, {"config", "--get", "hook.other.command"}).out.empty());
 }
 
 } // namespace ggtest

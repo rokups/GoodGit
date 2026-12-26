@@ -213,6 +213,14 @@ struct Result {
     std::map<std::string, std::string> droppedHeadTemplates;
     std::string headBefore;                          // this worktree's HEAD commit
     std::string headAfter;
+    // Set by apply(): signed originals whose replacement has no signature (commit.gpgSign is off). With
+    // commit.gpgSign on, apply() signs the new commits, so their ids change.
+    size_t lostSignatures = 0;
+    std::string signatureWarning() const
+    {
+        return lostSignatures == 0 ? std::string()
+                                   : std::to_string(lostSignatures) + " rewritten commit(s) lost their signature: commit.gpgSign is off.";
+    }
     bool changed() const { return !mapping.empty() || !moves.empty(); }
 };
 

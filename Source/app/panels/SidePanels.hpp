@@ -67,6 +67,7 @@ struct NameTree {
         size_t item = 0;             // leaf: index into the names
         std::vector<Entry> children; // group
         bool group = false;
+        mutable std::vector<std::string> refs; // group: the full refs of its leaves, filled when it is drawn first
     };
     std::vector<Entry> entries;
 };
@@ -81,6 +82,7 @@ struct BranchRowCache {
     std::vector<BranchRemotes> localRemotes;
     std::vector<NameTree::Entry> localTree;
     std::map<std::string, std::vector<NameTree::Entry>> remoteTrees;
+    std::map<std::string, std::vector<std::string>> remoteRefs; // the full refs of each remote tree
 };
 
 // The rows of the Tags panel. They depend on the snapshot and the filter text only.

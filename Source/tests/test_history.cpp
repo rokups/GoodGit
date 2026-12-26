@@ -3148,4 +3148,26 @@ GG_TEST("history", "squashCommits: table of empty, single, range, gap, merge, ro
     }
 }
 
+GG_TEST("history", "a reveal keeps Show more, and a commit that no ref reaches costs no walk")
+{
+    const fs::path repo = s.fixture(Recipe::Linear);
+    const std::string orphan = s.gitOut(repo, {"commit-tree", "-m", "Orphan", "HEAD^{tree}"});
+    GG_REQUIRE(s.openRepository(repo));
+    GG_REQUIRE(s.waitUntil([&] { return s.session()->snapshot() != nullptr; }));
+    const RevealRun lost = revealCore(s, repo, orphan);
+    GG_CHECK(!lost.result.found);
+    GG_CHECK(!lost.complete);
+
+    const auto handle = gg::git2::openRepository(repo);
+    ggui::core::HistoryState state;
+    std::shared_ptr<ggui::core::HistoryBatch> last;
+    const auto emit = [&](std::shared_ptr<ggui::core::HistoryBatch> b) { last = std::move(b); };
+    ggui::core::historyStart(handle.get(), state, 1, ggui::core::HistoryScope{}, s.session()->snapshot(), 1,
+        gg::CancelToken::none(), emit);
+    const auto target = Oid::fromHex(s.revParse(repo, "HEAD~2"));
+    GG_CHECK(ggui::core::historyReveal(handle.get(), state, target, gg::CancelToken::none(), emit).found);
+    GG_REQUIRE(last && !state.complete);
+    GG_CHECK(last->truncated);
+}
+
 } // namespace ggtest

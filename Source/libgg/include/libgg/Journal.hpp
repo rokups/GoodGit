@@ -192,6 +192,10 @@ inline bool isHeadKey(const std::string& ref)
 // Worktree key for a repository handle's git dir: "main" or the linked worktree id.
 std::string worktreeKeyForGitDir(const std::filesystem::path& gitDir, const std::filesystem::path& commonDir);
 // Journal key for HEAD of a worktree.
+// `text` with every byte that is not UTF-8 replaced (U+FFFD): JSON holds UTF-8 only, and a commit message
+// or a file name can be anything.
+std::string validUtf8(const std::string& text);
+
 std::string headKey(const std::string& worktree);
 // Whether the journal tracks the ref `name`: everything under refs/ except refs/gg/, but including
 // refs/gg/keep/ (the keep refs of detached commits, Keep.hpp). HEAD is tracked under headKey().

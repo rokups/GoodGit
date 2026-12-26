@@ -128,7 +128,6 @@ bool blocksReconcile(const journal::Operation& op, std::int64_t now)
     return now - op.time < kNoPidGraceMs;
 }
 
-
 // ---- Journal rotation ---------------------------------------------------------------------------
 
 // Process-wide: no rotation before this time (ms) after a failed one.
@@ -205,7 +204,7 @@ struct HeadLog {
         r.oldId = gg::git2::toHex(*git_reflog_entry_id_old(e));
         r.newId = gg::git2::toHex(*git_reflog_entry_id_new(e));
         if (const char* m = git_reflog_entry_message(e))
-            r.msg = m;
+            r.msg = journal::validUtf8(m);
         while (!r.msg.empty() && (r.msg.back() == '\n' || r.msg.back() == '\r'))
             r.msg.pop_back();
         if (const git_signature* c = git_reflog_entry_committer(e))
@@ -289,12 +288,6 @@ std::vector<Entry> entriesSince(const HeadLog& log, const std::optional<Cursor>&
     return out;
 }
 
-bool startsWith(const std::string& s, const std::string& prefix) { return s.rfind(prefix, 0) == 0; }
-bool endsWith(const std::string& s, const std::string& suffix)
-{
-    return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
-}
-
 // "rebase (pick): x" -> "rebase (pick)"; "merge feat: Fast-forward" -> "merge feat".
 std::string actionPart(const std::string& msg)
 {
@@ -308,7 +301,7 @@ bool isRebaseAction(const std::string& action)
     // ("rebase: fast-forward" is a step of a rebase too, when the picks fast-forward: it joins the
     // rebase in progress, and is an operation of its own outside one.)
     return action == "rebase" || action == "rebase finished"
-        || (endsWith(action, ")") && (startsWith(action, "rebase") || startsWith(action, "pull")));
+        || (action.ends_with(")") && (action.starts_with("rebase") || action.starts_with("pull")));
 }
 
 // The apply backend of older git (2.36) writes no "(start)" / "(finish)" / "(abort)": the start is
@@ -317,7 +310,7 @@ bool isRebaseAction(const std::string& action)
 // "checkout ..." is a start only outside a rebase (inside one it is a pick whose subject begins so).
 // (Every git writes "rebase: checkout <branch>" for git rebase <upstream> <branch> when the branch
 // is up to date: a start that nothing ends, so what follows it in the same pass joins it.)
-bool legacyStart(const std::string& msg) { return startsWith(msg, "rebase: checkout "); }
+bool legacyStart(const std::string& msg) { return msg.starts_with("rebase: checkout "); }
 
 // "rebase: updating HEAD" is an abort unless the rebase goes on after it (then it is a pick with
 // that subject): the next rebase entry of the pass is a start, or there is none and no rebase is
@@ -329,7 +322,7 @@ bool legacyAbort(const std::vector<Entry>& entries, size_t i, bool rebasing)
     for (size_t j = i + 1; j < entries.size(); ++j) {
         const std::string action = actionPart(entries[j].msg);
         if (isRebaseAction(action))
-            return endsWith(action, " (start)") || legacyStart(entries[j].msg);
+            return action.ends_with(" (start)") || legacyStart(entries[j].msg);
     }
     return !rebasing;
 }
@@ -354,29 +347,29 @@ std::string labelFor(const std::string& msg, const std::string& branch = {})
 {
     const std::string action = actionPart(msg);
     const std::string word = firstWord(action);
-    if (startsWith(msg, "update by push"))
+    if (msg.starts_with("update by push"))
         return "git push";
-    if (startsWith(msg, "WIP on ") || startsWith(msg, "On "))
+    if (msg.starts_with("WIP on ") || msg.starts_with("On "))
         return "git stash"; // refs/stash
-    if (startsWith(msg, "Branch: renamed"))
+    if (msg.starts_with("Branch: renamed"))
         return "git branch -m";
-    if (startsWith(msg, "Branch: copied"))
+    if (msg.starts_with("Branch: copied"))
         return "git branch -c";
-    if (startsWith(msg, "branch: Created from"))
+    if (msg.starts_with("branch: Created from"))
         return branch.empty() ? "git branch" : "git branch " + branch;
-    if (startsWith(msg, "branch: Reset to"))
+    if (msg.starts_with("branch: Reset to"))
         return branch.empty() ? "git branch -f" : "git branch -f " + branch;
     if (isRebaseAction(action))
         return "git rebase";
     if (word == "checkout") {
         const size_t to = msg.find(" to ");
-        if (startsWith(msg, "checkout: moving from ") && to != std::string::npos)
+        if (msg.starts_with("checkout: moving from ") && to != std::string::npos)
             return "git checkout " + msg.substr(to + 4);
         return "git checkout";
     }
     if (word == "reset") {
         const std::string prefix = "reset: moving to ";
-        return startsWith(msg, prefix) ? "git reset " + msg.substr(prefix.size()) : "git reset";
+        return msg.starts_with(prefix) ? "git reset " + msg.substr(prefix.size()) : "git reset";
     }
     if (word == "merge")
         return "git " + action;
@@ -410,24 +403,24 @@ struct Pending {
 // so the entry's old and new are equal and the history before it is a's). `git branch -c a b`
 // copies the log the same way and appends "Branch: copied refs/heads/a to refs/heads/b". On the
 // checked-out branch git also writes the rename to HEAD's reflog, as X -> 0 then 0 -> X.
-bool isRenameMsg(const std::string& msg) { return startsWith(msg, "Branch: renamed "); }
+bool isRenameMsg(const std::string& msg) { return msg.starts_with("Branch: renamed "); }
 
 bool isRenameInto(const std::string& msg, const std::string& ref)
 {
-    return isRenameMsg(msg) && endsWith(msg, " to " + ref);
+    return isRenameMsg(msg) && msg.ends_with(" to " + ref);
 }
 
 bool isCopyInto(const std::string& msg, const std::string& ref)
 {
-    return startsWith(msg, "Branch: copied ") && endsWith(msg, " to " + ref);
+    return msg.starts_with("Branch: copied ") && msg.ends_with(" to " + ref);
 }
 
 // The source ref of a rename or copy message ("refs/heads/a"), else empty.
 std::string renameSource(const std::string& msg)
 {
-    const size_t skip = startsWith(msg, "Branch: copied ") ? 15 : 16;
+    const size_t skip = msg.starts_with("Branch: copied ") ? 15 : 16;
     const size_t to = msg.rfind(" to ");
-    return (!isRenameMsg(msg) && !startsWith(msg, "Branch: copied ")) || to == std::string::npos || to < skip
+    return (!isRenameMsg(msg) && !msg.starts_with("Branch: copied ")) || to == std::string::npos || to < skip
         ? std::string()
         : msg.substr(skip, to - skip);
 }
@@ -437,8 +430,8 @@ std::string renameSource(const std::string& msg)
 bool isRebaseFinishOf(const std::string& msg, const std::string& ref)
 {
     const std::string action = actionPart(msg);
-    return isRebaseAction(action) && endsWith(action, " (finish)")
-        && startsWith(msg.substr(std::min(msg.size(), action.size() + 2)), ref + " onto ");
+    return isRebaseAction(action) && action.ends_with(" (finish)")
+        && msg.substr(std::min(msg.size(), action.size() + 2)).starts_with(ref + " onto ");
 }
 
 // The target ref of a rename or copy message.
@@ -460,7 +453,7 @@ std::vector<Pending> deriveOps(const std::vector<Entry>& entries, std::map<std::
     std::vector<Pending> ops;
     const std::string kHead = known.count(myHead) ? known[myHead] : std::string();
     std::string prevHead = kHead;
-    std::string sym = startsWith(prevHead, "ref:") ? prevHead.substr(4) : std::string();
+    std::string sym = prevHead.starts_with("ref:") ? prevHead.substr(4) : std::string();
     auto exists = [&](const std::string& ref) {
         const auto k = known.find(ref);
         return current.count(ref) || (k != known.end() && k->second != zero);
@@ -472,13 +465,13 @@ std::vector<Pending> deriveOps(const std::vector<Entry>& entries, std::map<std::
         const Entry& e = entries[i];
         const std::string action = actionPart(e.msg);
         const bool rebase = isRebaseAction(action);
-        const bool start = rebase && (endsWith(action, " (start)") || (!inRebase && legacyStart(e.msg)));
-        const bool abort = rebase && (endsWith(action, " (abort)") || legacyAbort(entries, i, rebasing));
-        const bool end = rebase && (endsWith(action, " (finish)") || action == "rebase finished" || abort);
+        const bool start = rebase && (action.ends_with(" (start)") || (!inRebase && legacyStart(e.msg)));
+        const bool abort = rebase && (action.ends_with(" (abort)") || legacyAbort(entries, i, rebasing));
+        const bool end = rebase && (action.ends_with(" (finish)") || action == "rebase finished" || abort);
         const bool checkout = action == "checkout";
         const std::string returning = "returning to refs/heads/";
         const size_t ret = e.msg.find(returning);
-        if (checkout && startsWith(e.msg, "checkout: moving from ")) {
+        if (checkout && e.msg.starts_with("checkout: moving from ")) {
             const size_t to = e.msg.find(" to ");
             if (to != std::string::npos) {
                 const std::string ref = "refs/heads/" + e.msg.substr(to + 4);
@@ -528,7 +521,7 @@ std::vector<Pending> deriveOps(const std::vector<Entry>& entries, std::map<std::
         if (start) {
             inRebase = true;
             joinable = -1; // a new rebase: its own operation
-        } else if (rebase && (endsWith(action, ")") || end)) {
+        } else if (rebase && (action.ends_with(")") || end)) {
             inRebase = true; // a step of a rebase whose start this pass did not see ("rebase: fast-forward" has no parentheses: it only joins a rebase already open)
         }
         if (inRebase && joinable >= 0) {
@@ -572,7 +565,7 @@ std::vector<Pending> deriveOps(const std::vector<Entry>& entries, std::map<std::
 
 constexpr size_t kMaxChain = 1000; // a longer chain is not worth reading: the lump stands for it
 
-bool isBranchRef(const std::string& ref) { return startsWith(ref, "refs/heads/") || ref == "refs/stash"; }
+bool isBranchRef(const std::string& ref) { return ref.starts_with("refs/heads/") || ref == "refs/stash"; }
 
 // The reflog entries (oldest first) that take `ref` from `knownValue` to `actual`: the log is walked
 // newest to oldest while it is chain-consistent (each entry's new is the younger one's old, the
@@ -581,7 +574,7 @@ bool isBranchRef(const std::string& ref) { return startsWith(ref, "refs/heads/")
 std::optional<std::vector<Entry>> chainSteps(
     git_repository* repo, const std::string& ref, const std::string& knownValue, const std::string& actual)
 {
-    if (startsWith(actual, "ref:") || startsWith(knownValue, "ref:"))
+    if (actual.starts_with("ref:") || knownValue.starts_with("ref:"))
         return std::nullopt;
     const HeadLog log(repo, ref.c_str());
     std::vector<Entry> steps;
@@ -630,7 +623,7 @@ std::vector<Pending> deriveBranchOps(git_repository* repo, std::vector<Pending>&
         const auto steps = chainSteps(repo, ref, known[ref], actual);
         if (!steps)
             continue;
-        const std::string name = startsWith(ref, "refs/heads/") ? ref.substr(11) : std::string();
+        const std::string name = ref.starts_with("refs/heads/") ? ref.substr(11) : std::string();
         for (const Entry& e : *steps) {
             if (e.oldId == e.newId)
                 continue;
@@ -712,7 +705,7 @@ std::string lumpLabel(git_repository* repo, const std::vector<journal::RefChange
     const std::string zero = zeroId(repo);
     int tried = 0;
     for (const auto& c : changes) {
-        if (!startsWith(c.ref, "refs/remotes/") || startsWith(c.newValue, "ref:") || c.newValue == zero)
+        if (!c.ref.starts_with("refs/remotes/") || c.newValue.starts_with("ref:") || c.newValue == zero)
             continue;
         if (++tried > 3)
             break;
@@ -722,7 +715,7 @@ std::string lumpLabel(git_repository* repo, const std::vector<journal::RefChange
         const Entry e = log.at(0);
         if (e.newId != c.newValue) // the log does not explain the value the ref has now
             continue;
-        if (startsWith(e.msg, "fetch") || startsWith(e.msg, "update by push") || startsWith(e.msg, "pull"))
+        if (e.msg.starts_with("fetch") || e.msg.starts_with("update by push") || e.msg.starts_with("pull"))
             return labelFor(e.msg);
     }
     return "external changes";
@@ -911,7 +904,7 @@ Result run(git_repository* repo, std::string* error)
     const auto noteBegun = [&](const std::string& id, const std::vector<journal::RefChange>& cs) {
         std::string head;
         for (const auto& c : cs) {
-            if (c.ref == myHead && !startsWith(c.newValue, "ref:") && c.newValue != zero)
+            if (c.ref == myHead && !c.newValue.starts_with("ref:") && c.newValue != zero)
                 head = c.newValue; // a detached HEAD is stored as the plain id
             else if (c.ref == myHead)
                 head.clear();
@@ -939,9 +932,9 @@ Result run(git_repository* repo, std::string* error)
                 const std::string action = actionPart(entries[i].msg);
                 if (!isRebaseAction(action))
                     continue;
-                if (endsWith(action, " (start)") || legacyStart(entries[i].msg))
+                if (action.ends_with(" (start)") || legacyStart(entries[i].msg))
                     break;
-                if (endsWith(action, " (finish)") || endsWith(action, " (abort)") || action == "rebase finished"
+                if (action.ends_with(" (finish)") || action.ends_with(" (abort)") || action == "rebase finished"
                     || legacyAbort(entries, i, rebasing)) {
                     rebaseOpen = true;
                     break;

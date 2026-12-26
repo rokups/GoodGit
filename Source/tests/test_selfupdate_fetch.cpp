@@ -95,12 +95,11 @@ GG_TEST("selfupdate", "fetch curlArgs has the https-only flags and single-elemen
     GG_CHECK(countOf(up::curlArgs(kUrl, out, 0), "--max-filesize") == 0);
 }
 
-GG_TEST("selfupdate", "fetch wgetArgs has the https-only flags and single-element values")
+GG_TEST("selfupdate", "fetch wgetArgs has the limits as single-element values")
 {
     const fs::path out = fs::path("dir with space") / "pkg.zip";
     const auto args = up::wgetArgs(kUrl, out, 12345);
     GG_CHECK(!args.empty() && args.front() == "wget");
-    GG_CHECK(countOf(args, "--https-only") == 1);
     GG_CHECK(countOf(args, "--max-redirect=5") == 1);
     GG_CHECK(countOf(args, "--timeout=30") == 1);
     GG_CHECK(countOf(args, "--user-agent=ggui/" + std::string(GGUI_VERSION)) == 1);

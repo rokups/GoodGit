@@ -292,8 +292,6 @@ void Session::showCreateBranchDialog(const std::string& at, const std::string& n
     m_app.dialogs().open(std::move(f));
 }
 
-void Session::showBranchFromCommitDialog(const std::string& commit) { showCreateBranchDialog(commit); }
-
 void Session::showCreateTagDialog(const std::string& at)
 {
     Form f;
@@ -604,16 +602,9 @@ void Session::showDiscardAllDialog()
 {
     if (!m_status)
         return;
-    std::vector<std::string> tracked, untracked;
-    for (const auto& e : m_status->unstaged)
-        if (!e.intentToAdd)
-            tracked.push_back(e.path);
-    for (const auto& e : m_status->staged)
-        tracked.push_back(e.path);
+    std::vector<std::string> untracked;
     for (const auto& e : m_status->untracked)
         untracked.push_back(e.path);
-    std::sort(tracked.begin(), tracked.end());
-    tracked.erase(std::unique(tracked.begin(), tracked.end()), tracked.end());
     Form f;
     f.title = "Discard changes";
     f.message = "Discard all local changes (staged and unstaged) of tracked files? This cannot be undone.";
@@ -628,7 +619,7 @@ void Session::showDiscardAllDialog()
                                  else
                                      ctx.git({"reset", "-q", "--hard"});
                                  if (all && !untracked.empty())
-                                     ctx.git(withPaths({"clean", "-f", "-q"}, untracked));
+                                     cleanPaths(ctx, untracked);
                                  ctx.worktreeFollowsIndex = true;
                                  ctx.submodules = core::SubmoduleSync::ForceUpdate;
                              });

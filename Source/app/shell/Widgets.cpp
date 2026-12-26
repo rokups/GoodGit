@@ -431,11 +431,6 @@ void drawDimRangeText(ImVec2 pos, const char* label, size_t dimBegin, size_t dim
     drawDimRangesText(pos, label, std::span(&range, 1));
 }
 
-void drawDimPrefixText(ImVec2 pos, const char* label, size_t dimLen)
-{
-    drawDimRangeText(pos, label, 0, dimLen);
-}
-
 // Invisible placeholder text: the plain widget still does the sizing, hit-testing and test-engine
 // registration, and the caller draws the coloured text on top.
 struct HiddenText {
@@ -456,43 +451,9 @@ void drawDimRange(ImVec2 pos, const char* label, const char* end, size_t dimBegi
     drawDimRangesText(pos, label, end, std::span(&range, 1));
 }
 
-bool menuItemDimPrefix(const char* icon, const char* label, size_t dimLen, const char* shortcut)
-{
-    ImGuiWindow* window = ImGui::GetCurrentWindow();
-    const ImVec2 pos(window->DC.CursorPos.x, window->DC.CursorPos.y + window->DC.CurrLineTextBaseOffset);
-    bool pressed;
-    {
-        HiddenText hidden;
-        pressed = ImGui::MenuItemEx(label, icon, shortcut, false, true);
-    }
-    if (ImGui::IsItemVisible()) {
-        const ImGuiMenuColumns& cols = window->DC.MenuColumns;
-        if (icon && icon[0])
-            window->DrawList->AddText(ImVec2(pos.x + cols.OffsetIcon, pos.y), ImGui::GetColorU32(ImGuiCol_Text), icon);
-        drawDimPrefixText(ImVec2(pos.x + cols.OffsetLabel, pos.y), label, dimLen);
-    }
-    return pressed;
-}
-
 bool hoveredDeletePressed()
 {
     return ImGui::IsItemHovered() && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Delete, false);
-}
-
-bool selectableDimPrefix(const char* label, size_t dimLen, bool selected, ImGuiSelectableFlags flags, ImVec2 size)
-{
-    ImGuiWindow* window = ImGui::GetCurrentWindow();
-    // Where Selectable() puts its text: the cursor (plus the baseline once), not the item rect, which reaches
-    // half the item spacing past it for the highlight.
-    const ImVec2 pos(window->DC.CursorPos.x, window->DC.CursorPos.y + window->DC.CurrLineTextBaseOffset);
-    bool pressed;
-    {
-        HiddenText hidden;
-        pressed = selectable(label, selected, flags, size);
-    }
-    if (ImGui::IsItemVisible())
-        drawDimPrefixText(pos, label, dimLen);
-    return pressed;
 }
 
 bool selectableDimRanges(const char* label, std::initializer_list<std::pair<size_t, size_t>> ranges, bool selected,

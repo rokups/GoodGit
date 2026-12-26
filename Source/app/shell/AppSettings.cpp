@@ -434,7 +434,7 @@ void App::drawUpdateSetting()
             f.message = "ggui closes, installs the update and starts again.";
             f.buttons.push_back({"Restart now", [this](Form&) {
                 // The updater may have left Ready while the form was open.
-                if (m_updater && m_updater->restartPending()) {
+                if (m_updater && m_updater->confirmReady()) {
                     m_restartForUpdate = true;
                     requestQuit();
                 }

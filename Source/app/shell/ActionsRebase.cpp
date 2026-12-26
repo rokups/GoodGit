@@ -32,7 +32,10 @@ std::string sequenceEditorCommand()
 #ifdef _WIN32
     gitGg += ".exe";
 #endif
-    return "'" + gitGg.generic_string() + "' sequence-editor";
+    std::string quoted = "'";
+    for (const char c : gitGg.generic_string())
+        quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    return quoted + "' sequence-editor";
 }
 
 std::string readText(const fs::path& path)

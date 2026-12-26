@@ -69,6 +69,26 @@ std::filesystem::path scriptPath(const std::filesystem::path& stage);
 // Returns "" or an error text.
 std::string writeScript(const std::filesystem::path& stage);
 
+// One ggui process at a time works with the update files of an install folder. The lock ends with the object, and
+// also when the process ends in any way. On Linux it locks the folder itself, so no file stays behind.
+class InstallLock {
+public:
+    explicit InstallLock(const std::filesystem::path& installDir);
+    ~InstallLock();
+    InstallLock(InstallLock&& other) noexcept;
+    InstallLock& operator=(InstallLock&&) = delete;
+    // False when another process (or another InstallLock) has the lock.
+    bool held() const { return m_held; }
+
+private:
+#ifdef _WIN32
+    void* m_file = nullptr;
+#else
+    int m_fd = -1;
+#endif
+    bool m_held = true; // also when the system cannot lock the folder: an update must stay possible
+};
+
 // The trimmed text of stage/result.txt, after it deletes the stage folder and the *.old files of
 // ggui and git-gg (an .old file stays when its live file is missing). A stage without result.txt
 // is deleted and gives nullopt only when its script (else the stage folder) is older than 10

@@ -3,7 +3,7 @@
 // through locally declared types, so no curl header or link library is needed.
 //
 // Rules for every backend: only https:// URLs (anything else is refused before any call), at most
-// 5 redirects and only to https, connect and total timeouts (wget: connect and read only), a byte limit, the User-Agent
+// 5 redirects and only to https (wget cannot limit the scheme of a redirect), connect and total timeouts (wget: connect and read only), a byte limit, the User-Agent
 // "ggui/<version>", a partial output file is deleted on error or cancel, and cancel is supported.
 #pragma once
 
@@ -37,6 +37,9 @@ FetchFn makeFetch(FetchBackend backend);
 
 // A short name for messages: "none", "WinHTTP", "curl", "wget", "libcurl".
 const char* fetchName(FetchBackend backend);
+
+// gg::run reads its arguments as UTF-8.
+std::string pathUtf8(const std::filesystem::path& path);
 
 // The argument vector (argv[0] is "curl") of the curl backend. Each value is one element.
 // `maxBytes` > 0 adds --max-filesize. Pure.

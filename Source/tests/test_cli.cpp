@@ -109,7 +109,7 @@ GG_TEST("cli", "git gg conflicts, help and exit codes")
     // Help: overview and per command.
     r = s.gitgg(repo, {"help"});
     GG_CHECK(r.ok());
-    for (const char* cmd : {"new", "undo", "redo", "op", "conflicts", "hooks", "ui"})
+    for (const char* cmd : {"new", "undo", "redo", "op", "conflicts", "ui"})
         GG_CHECK(r.out.find(cmd) != std::string::npos);
     r = s.gitgg(repo, {"help", "new"});
     GG_CHECK(r.ok() && r.out.rfind("usage: git gg new", 0) == 0);
@@ -214,8 +214,6 @@ GG_TEST("cli", "git gg edge cases: nothing to undo or redo, local changes in the
     // Contradictory insert options.
     GG_CHECK_EQ(s.gitgg(repo, {"new", "--before", "HEAD~1", "HEAD"}).exitCode, 129);
     GG_CHECK_EQ(s.gitgg(repo, {"new", "--after", "HEAD~1", "--detach"}).exitCode, 129);
-    // Uninstalling the legacy hooks needs a repository.
-    GG_CHECK_EQ(s.gitgg(s.root(), {"hooks", "uninstall"}).exitCode, 128);
     // The git-gg binary started by its path, with neither git-gg nor ggui on PATH: git gg ui cannot
     // start a ggui that is not there (GG_GGUI names a missing one; the real ggui next to git-gg
     // would be found and started).
@@ -256,24 +254,6 @@ GG_TEST("cli", "git gg hook <name> exits 0 silently (what stale hooks of older v
     }
     // Also outside a repository: it never looks at one.
     GG_CHECK_EQ(s.gitgg(s.root(), {"hook", "post-commit"}).exitCode, 0);
-}
-
-GG_TEST("cli", "git gg hooks install installs nothing and status reports no managed hooks")
-{
-    const fs::path repo = s.fixture(Recipe::Linear);
-    const std::string configBefore = s.read(repo / ".git", "config");
-    auto r0 = s.gitgg(repo, {"hooks", "install"});
-    GG_CHECK_EQ(r0.exitCode, 0);
-    GG_CHECK_STR_EQ(r0.out, "managed hooks no longer exist; nothing to install (Undo covers plain git without them)\n");
-    r0 = s.gitgg(repo, {"hooks", "status"});
-    GG_CHECK_EQ(r0.exitCode, 0);
-    GG_CHECK_STR_EQ(r0.out, "no managed hooks installed\n");
-    GG_CHECK_STR_EQ(s.read(repo / ".git", "config"), configBefore);
-    GG_CHECK(!fs::exists(repo / ".git" / "gg" / "hooks"));
-    // Uninstall with nothing installed says so.
-    const auto r = s.gitgg(repo, {"hooks", "uninstall"});
-    GG_CHECK_EQ(r.exitCode, 0);
-    GG_CHECK(r.out.find("nothing to do") != std::string::npos);
 }
 
 GG_TEST("cli", "gg::run survives a child that closes stdin before it reads all input")

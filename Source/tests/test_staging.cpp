@@ -1,6 +1,7 @@
 // File-level staging and external tools (§4.4).
 #include "panels/ChangesPanel.hpp"
 #include "shell/App.hpp"
+#include "shell/Dialogs.hpp"
 #include "shell/Session.hpp"
 #include "tests/Harness.hpp"
 #include "util/Env.hpp"
@@ -496,6 +497,46 @@ GG_TEST("staging", "double-click opens new files in the editor, others in the di
         GG_CHECK_STR_EQ(nextDiff(s, diffLog, seen), want);
         s.settle();
     }
+}
+
+GG_TEST("staging", "a file name with pattern characters means only that file")
+{
+    const fs::path repo = s.fixture(Recipe::Empty);
+    s.commitFile(repo, "a[1].txt", "old\n", "One");
+    s.commitFile(repo, "a1.txt", "old\n", "Two");
+    s.write(repo, "a[1].txt", "new\n");
+    s.write(repo, "a1.txt", "new\n");
+    s.write(repo, "u[1].txt", "new\n");
+    s.write(repo, "u1.txt", "new\n");
+    GG_REQUIRE(s.openRepository(repo));
+    auto& actions = s.session()->actions();
+    actions.stage({"a[1].txt"});
+    s.settle();
+    GG_CHECK_STR_EQ(xy(s, repo, "a[1].txt"), "M.");
+    GG_CHECK_STR_EQ(xy(s, repo, "a1.txt"), ".M");
+    actions.unstage({"a[1].txt"});
+    s.settle();
+    GG_CHECK_STR_EQ(xy(s, repo, "a[1].txt"), ".M");
+    actions.discard({"a[1].txt"}, {"u[1].txt"});
+    s.settle();
+    GG_CHECK_STR_EQ(s.read(repo, "a[1].txt"), "old\n");
+    GG_CHECK_STR_EQ(s.read(repo, "a1.txt"), "new\n");
+    GG_CHECK(!fs::exists(repo / "u[1].txt"));
+    GG_CHECK(fs::exists(repo / "u1.txt"));
+}
+
+GG_TEST("staging", "unstage works before the first commit, also when the file changed after the stage")
+{
+    const fs::path repo = s.fixture(Recipe::Empty);
+    s.write(repo, "a.txt", "one\n");
+    s.git(repo, {"add", "a.txt"});
+    s.write(repo, "a.txt", "two\n");
+    GG_REQUIRE(s.openRepository(repo));
+    s.session()->actions().unstage({"a.txt"});
+    s.settle();
+    GG_CHECK(s.app.dialogs().current() == nullptr);
+    GG_CHECK_STR_EQ(xy(s, repo, "a.txt"), "??");
+    GG_CHECK_STR_EQ(s.read(repo, "a.txt"), "two\n");
 }
 
 } // namespace ggtest

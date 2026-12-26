@@ -226,11 +226,9 @@ void HistoryPanel::onStatus(const core::StatusPtr& status)
 void HistoryPanel::onHistory(core::HistoryEvent& event)
 {
     auto& batch = *event.batch;
-    if (batch.query != m_query && event.request != m_query) {
-        // Batches from reveal/show-more belong to the current query's walk.
-        if (batch.query != m_query)
-            return;
-    }
+    // (Batches from reveal/show-more belong to the current query's walk.)
+    if (batch.query != m_query && event.request != m_query)
+        return;
     if (batch.reset) {
         m_stagedRows.clear();
         m_stagedIndex.clear();
@@ -536,37 +534,35 @@ void HistoryPanel::setRefsVisible(const std::vector<std::string>& fullNames, boo
 
 bool HistoryPanel::descendsFrom(const core::Oid& id, const core::Oid& ancestor) const
 {
-    // The walk is cached: planDrop asks each frame, and a false answer visits every ancestor.
+    // Cached: planDrop asks each frame, and for one commit it asks about every branch.
     if (m_descendsGen != m_rowsGen || m_descendsRows != m_rows.size()) {
         m_descends.clear();
+        m_descendantsOf = {};
+        m_childMap.clear();
+        for (const auto& r : m_rows)
+            for (const auto& p : r.parents)
+                m_childMap[p].push_back(r.id);
         m_descendsGen = m_rowsGen;
         m_descendsRows = m_rows.size();
     }
     const std::string key = id.hex() + ancestor.hex();
     if (const auto it = m_descends.find(key); it != m_descends.end())
         return it->second;
-    return m_descends[key] = walkDescendsFrom(id, ancestor);
-}
-
-bool HistoryPanel::walkDescendsFrom(const core::Oid& id, const core::Oid& ancestor) const
-{
-    std::vector<core::Oid> todo{id};
-    std::unordered_set<core::Oid, core::OidHash> seen;
-    while (!todo.empty()) {
-        const core::Oid c = todo.back();
-        todo.pop_back();
-        if (!seen.insert(c).second)
-            continue;
-        const auto* r = row(c);
-        if (!r)
-            continue;
-        for (const auto& p : r->parents) {
-            if (p == ancestor)
-                return true;
-            todo.push_back(p);
+    if (m_descendantsOf != ancestor) {
+        m_descendantsOf = ancestor;
+        m_descendants.clear();
+        std::vector<core::Oid> todo{ancestor};
+        while (!todo.empty()) {
+            const auto children = m_childMap.find(todo.back());
+            todo.pop_back();
+            if (children == m_childMap.end())
+                continue;
+            for (const auto& c : children->second)
+                if (m_descendants.insert(c).second)
+                    todo.push_back(c);
         }
     }
-    return false;
+    return m_descends[key] = m_descendants.count(id) != 0;
 }
 
 // The line from the tip that the worker picks (HEAD, else the first local branch that holds the commit) down

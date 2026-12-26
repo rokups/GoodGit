@@ -131,7 +131,18 @@ Blob lookupBlob(git_repository* repo, const git_oid& oid);
 Object revparse(git_repository* repo, const std::string& spec);
 std::optional<git_oid> resolve(git_repository* repo, const std::string& spec);
 Tree commitTree(const git_commit* commit);
+// The message in UTF-8, also when the commit has another encoding.
 std::string commitMessage(const git_commit* commit);
+// The author with the name in UTF-8.
+Signature commitAuthor(const git_commit* commit);
+// The author and the committer of a new commit, as git itself finds them: libgit2 does not read every kind of
+// `includeIf`. Throws when git has no identity.
+struct Identity {
+    Signature author, committer;
+};
+Identity currentIdentity(git_repository* repo);
+// commit.gpgSign as git reads it.
+bool signsCommits(git_repository* repo);
 std::string blobContent(const git_blob* blob);
 Config repositoryConfig(git_repository* repo);
 std::optional<std::string> configString(git_config* cfg, const char* name);

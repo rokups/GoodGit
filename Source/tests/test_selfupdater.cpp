@@ -495,4 +495,32 @@ GG_TEST("selfupdate", "updater check waits for the probe and ends in Off when th
     GG_CHECK_EQ(f.net->releaseCalls.load(), 0);
 }
 
+GG_TEST("selfupdate", "a second updater does not touch an update that is ready, and a lost update is not started")
+{
+    const std::string gitGg = realGitGg();
+    GG_NEED_GITGG(gitGg);
+    Fixture f(gitGg);
+    const fs::path script = up::scriptPath(up::stageDir(f.root.installDir()));
+    {
+        SelfUpdater first(f.config());
+        GG_CHECK(checkToEnd(first) == State::Available);
+        GG_CHECK(first.download());
+        GG_REQUIRE(waitUntil([&] { return first.state() == State::Ready; }));
+        GG_CHECK(first.confirmReady());
+        SelfUpdater second(f.config());
+        GG_CHECK(waitProbeEnd(second));
+        GG_CHECK(checkToEnd(second) == State::Failed);
+        GG_CHECK(!second.error().empty());
+        GG_CHECK(pathExists(script));
+        // Something else removed the files: the restart is refused.
+        std::error_code ec;
+        fs::remove(script, ec);
+        GG_CHECK(!first.confirmReady());
+        GG_CHECK(first.state() == State::Failed);
+    }
+    // The lock ends with its owner.
+    SelfUpdater third(f.config());
+    GG_CHECK(checkToEnd(third) == State::Available);
+}
+
 } // namespace ggtest

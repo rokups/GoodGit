@@ -76,15 +76,9 @@ inline int g_rowActionBuilds = 0;
 // for `actions` while the row is hovered (the buttons are shown), else 0. What the label leaves free at the
 // right edge so that it does not run under the buttons; the row is at full width while not hovered.
 float rowActionsReserve(std::span<const RowAction> actions);
-// menuItem()/selectable() whose visible label starts with `dimLen` bytes (a folder prefix) drawn in
-// the dimmed text colour; the rest keeps the normal colour. The widget is laid out, identified and
-// registered exactly like the plain call with the same `label`.
-bool menuItemDimPrefix(const char* icon, const char* label, size_t dimLen, const char* shortcut = nullptr);
 // True on the frame Delete is pressed while the last item is hovered (and no text field is being
 // edited): a list entry's "remove" key.
 bool hoveredDeletePressed();
-bool selectableDimPrefix(const char* label, size_t dimLen, bool selected, ImGuiSelectableFlags flags, ImVec2 size);
-// selectable() whose visible label has bytes [dimBegin, dimEnd) drawn dimmed (e.g. a "@host" suffix).
 // Draws the visible part of `label` (up to its ###) at `pos` with bytes [dimBegin, dimEnd) dimmed, the
 // rest in the Text colour: the overlay for a widget whose own text is drawn transparent.
 void drawDimRange(ImVec2 pos, const char* label, size_t dimBegin, size_t dimEnd);

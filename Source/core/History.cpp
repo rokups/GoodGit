@@ -137,7 +137,7 @@ void walk(git_repository* repo, HistoryState& st, int limit, const gg::CancelTok
     int batchLimit = firstIsReset ? kFirstBatch : kBatch;
     auto flush = [&](bool final) {
         batch->complete = st.complete;
-        batch->truncated = !st.complete && st.emitted >= limit;
+        batch->truncated = !st.complete && (final || st.emitted >= limit); // (a reveal has no limit but stops too)
         batch->maxLanes = st.maxLanes;
         for (const Oid& m : st.countsChanged)
             batch->collapsedCounts.emplace_back(m, st.collapsedCount[m]);
@@ -463,6 +463,16 @@ HistoryRevealResult historyReveal(git_repository* repo, HistoryState& st, const 
         return result;
     }
     if (!st.started || st.complete)
+        return result;
+    // A commit outside the view would load every row for nothing.
+    const git_oid target = toGit(id);
+    std::vector<git_oid> tips;
+    for (const Oid& tip : st.scopeTips)
+        tips.push_back(toGit(tip));
+    const int reachable = git_graph_reachable_from_any(repo, &target, tips.data(), tips.size());
+    if (reachable < 0)
+        git_error_clear(); // the walk below finds out
+    if (reachable == 0 && !tips.empty())
         return result;
     walk(repo, st, std::numeric_limits<int>::max(), cancel, emit, false, [&](const Oid& o) { return o == id; });
     st.limit = std::max(st.limit, st.emitted);

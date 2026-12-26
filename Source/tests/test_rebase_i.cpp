@@ -3022,4 +3022,22 @@ GG_TEST("rebase-i", "a fixup that empties its group and a fixup that refills it 
     noopFixup(s, "f", "fixup");
 }
 
+GG_TEST("rebase-i", "Shift+click after the list became shorter does not select rows past its end")
+{
+    const Repo r = makeRepo(s);
+    GG_REQUIRE(s.openRepository(r.path));
+    GG_REQUIRE(rowReady(s, r.c[1]));
+    ctx->ItemClick(historyRow(r.c[1]).c_str());
+    ctx->KeyPress(ImGuiKey_I);
+    GG_REQUIRE(editorReady(s));
+    ctx->ItemCheck(irWidget("ir_update_refs").c_str());
+    GG_REQUIRE(rows(s).size() == 6); // five commits and the update-ref row
+    click(s, r.c[5]); // the last row
+    ctx->ItemUncheck(irWidget("ir_update_refs").c_str());
+    GG_REQUIRE(rows(s).size() == 5);
+    click(s, r.c[3], ImGuiMod_Shift);
+    GG_REQUIRE(!editor(s).selection().empty());
+    GG_CHECK(*editor(s).selection().rbegin() < rows(s).size());
+}
+
 } // namespace ggtest

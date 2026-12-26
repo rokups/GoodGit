@@ -462,7 +462,22 @@ struct GroupRefs {
     std::function<std::string(size_t)> nameOf;
     Session* session = nullptr;
     const core::Snapshot* snapshot = nullptr;
+    // Only for a long list: a leaf far outside the view takes its place without being drawn. `skipRow` does the
+    // bookkeeping of the row; it returns false for a row that must be drawn.
+    std::function<bool(size_t)> skipRow = {};
+    mutable float rowHeight = 0.0f; // of a leaf, from the first one drawn
 };
+
+// Lists up to this length draw every row.
+constexpr size_t kClipRows = 300;
+
+// The current row is more than a window height away from the view: near rows stay for the keyboard.
+bool farFromView(float rowHeight)
+{
+    const ImRect& clip = ImGui::GetCurrentWindow()->ClipRect;
+    const float y = ImGui::GetCursorScreenPos().y;
+    return y + rowHeight < clip.Min.y - clip.GetHeight() || y > clip.Max.y + clip.GetHeight();
+}
 
 // The full refs of the leaves under `entries`, in the order they are drawn.
 void collectRefs(const std::vector<NameTree::Entry>& entries, const GroupRefs& groupRefs, std::vector<std::string>& out)
@@ -506,14 +521,22 @@ void drawTree(const std::vector<NameTree::Entry>& entries, const std::string& id
     for (const auto& e : entries) {
         if (!e.group) {
             const TreeLeaf place = treeLeafBegin();
-            leaf(e.item, e.label);
+            const float top = ImGui::GetCursorScreenPos().y;
+            if (groupRefs && groupRefs->rowHeight > 0.0f && farFromView(groupRefs->rowHeight) && groupRefs->skipRow
+                && groupRefs->skipRow(e.item)) {
+                ImGui::Dummy(ImVec2(0.0f, groupRefs->rowHeight - ImGui::GetStyle().ItemSpacing.y));
+            } else {
+                leaf(e.item, e.label);
+                if (groupRefs && groupRefs->rowHeight == 0.0f)
+                    groupRefs->rowHeight = ImGui::GetCursorScreenPos().y - top;
+            }
             treeLeafEnd(place);
             continue;
         }
         const std::string id = idPrefix + e.label + "/";
-        std::vector<std::string> below;
-        if (groupRefs)
-            collectRefs(e.children, *groupRefs, below);
+        if (groupRefs && e.refs.empty())
+            collectRefs(e.children, *groupRefs, e.refs);
+        const std::vector<std::string>& below = e.refs;
         if (filtering)
             treeSetNextOpen(true);
         // A group's name is cut at its start where it does not fit; the tooltip has the whole name.
@@ -1026,13 +1049,16 @@ void BranchesPanel::draw(bool* open)
     SelectionFrame selection{m_selection, {}};
     selection.drawn.reserve(m_selection.drawn.size());
     // Show all / Hide all: every local and remote-tracking branch and kept commit in History.
-    std::vector<std::string> all;
-    for (const auto& b : m_snapshot->branches)
-        all.push_back("refs/heads/" + b.name);
-    for (const auto& r : m_snapshot->remoteBranches)
-        all.push_back("refs/remotes/" + r.name);
-    for (const auto& k : m_snapshot->kept)
-        all.push_back(gg::keep::refName(k.id.hex()));
+    const auto all = [&] {
+        std::vector<std::string> refs;
+        for (const auto& b : m_snapshot->branches)
+            refs.push_back("refs/heads/" + b.name);
+        for (const auto& r : m_snapshot->remoteBranches)
+            refs.push_back("refs/remotes/" + r.name);
+        for (const auto& k : m_snapshot->kept)
+            refs.push_back(gg::keep::refName(k.id.hex()));
+        return refs;
+    };
     // The menu of both buttons: what to do with a branch that appears later (after a fetch, say). A group of
     // hidden branches hides its new branches whatever this says.
     auto newBranchMenu = [&](const char* id) {
@@ -1051,13 +1077,13 @@ void BranchesPanel::draw(bool* open)
     };
     sameLineIfFits(ImGui::GetFrameHeight());
     if (ImGui::Button(ICON_MS_VISIBILITY "###show_all_branches"))
-        history.setRefsVisible(all, true);
+        history.setRefsVisible(all(), true);
     if (itemHoveredForTooltip())
         tooltip("Show all branches in History (right-click: new branches)");
     newBranchMenu("##show_all_menu");
     sameLineIfFits(ImGui::GetFrameHeight());
     if (ImGui::Button(ICON_MS_VISIBILITY_OFF "###hide_all_branches"))
-        history.setRefsVisible(all, false);
+        history.setRefsVisible(all(), false);
     if (itemHoveredForTooltip())
         tooltip("Hide all branches in History (right-click: new branches)");
     newBranchMenu("##hide_all_menu");
@@ -1104,13 +1130,20 @@ void BranchesPanel::draw(bool* open)
                 byRemote[r.remote].push_back({i, r.name.substr(std::min(r.name.size(), r.remote.size() + 1))});
         }
         m_rows.remoteTrees.clear();
+        m_rows.remoteRefs.clear();
         for (const auto& [remote, list] : byRemote)
             m_rows.remoteTrees[remote] = buildTree(list);
     }
     const auto& localRefs = m_rows.localRefs;
     const auto& localRemotes = m_rows.localRemotes;
     const GroupRefs localGroupRefs{history, [&](size_t index) { return localRefs[index]; }, RefKind::LocalBranch,
-        [&](size_t index) { return m_snapshot->branches[index].name; }, &m_session, m_snapshot.get()};
+        [&](size_t index) { return m_snapshot->branches[index].name; }, &m_session, m_snapshot.get(),
+        m_snapshot->branches.size() <= kClipRows ? std::function<bool(size_t)>() : [&](size_t index) {
+            if (localRemotes[index].refs.size() >= 2)
+                return false; // it can have child rows
+            selection.add(RefKind::LocalBranch, m_snapshot->branches[index].name);
+            return true;
+        }};
     drawTree(m_rows.localTree, "local:", filtering, [&](size_t index, const std::string& shortName) {
         const auto& b = m_snapshot->branches[index];
         const BranchRemotes& branchRemoteRefs = localRemotes[index];
@@ -1250,9 +1283,14 @@ void BranchesPanel::draw(bool* open)
                 info = &r;
         const GroupRefs remoteGroupRefs{history, [&](size_t index) {
             return std::vector<std::string>{"refs/remotes/" + m_snapshot->remoteBranches[index].name};
-        }, RefKind::RemoteBranch, [&](size_t index) { return m_snapshot->remoteBranches[index].name; }, &m_session};
-        std::vector<std::string> listed;
-        collectRefs(remoteTree, remoteGroupRefs, listed);
+        }, RefKind::RemoteBranch, [&](size_t index) { return m_snapshot->remoteBranches[index].name; }, &m_session, nullptr,
+            m_snapshot->remoteBranches.size() <= kClipRows ? std::function<bool(size_t)>() : [&](size_t index) {
+                selection.add(RefKind::RemoteBranch, m_snapshot->remoteBranches[index].name);
+                return true;
+            }};
+        std::vector<std::string>& listed = m_rows.remoteRefs[remote];
+        if (listed.empty())
+            collectRefs(remoteTree, remoteGroupRefs, listed);
         // A filter opens the node that has matches. The state of the user comes back when the filter is cleared.
         const auto before = m_remoteOpenBeforeFilter.find(remote);
         if (filtering && before == m_remoteOpenBeforeFilter.end()) {
@@ -1408,9 +1446,12 @@ void TagsPanel::draw(bool* open)
     SelectionFrame selection{m_selection, {}};
     selection.drawn.reserve(m_selection.drawn.size());
     // Show all / Hide all: every tag in History.
-    std::vector<std::string> all;
-    for (const auto& t : m_snapshot->tags)
-        all.push_back("refs/tags/" + t.name);
+    const auto all = [&] {
+        std::vector<std::string> refs;
+        for (const auto& t : m_snapshot->tags)
+            refs.push_back("refs/tags/" + t.name);
+        return refs;
+    };
     // The menu of both buttons: what to do with a tag that appears later (after a fetch, say).
     auto newTagMenu = [&](const char* id) {
         if (!beginContextMenu(id))
@@ -1428,13 +1469,13 @@ void TagsPanel::draw(bool* open)
     };
     sameLineIfFits(ImGui::GetFrameHeight());
     if (ImGui::Button(ICON_MS_VISIBILITY "###show_all_tags"))
-        history.setRefsVisible(all, true);
+        history.setRefsVisible(all(), true);
     if (itemHoveredForTooltip())
         tooltip("Show all tags in History (right-click: new tags)");
     newTagMenu("##show_all_menu");
     sameLineIfFits(ImGui::GetFrameHeight());
     if (ImGui::Button(ICON_MS_VISIBILITY_OFF "###hide_all_tags"))
-        history.setRefsVisible(all, false);
+        history.setRefsVisible(all(), false);
     if (itemHoveredForTooltip())
         tooltip("Hide all tags in History (right-click: new tags)");
     newTagMenu("##hide_all_menu");
@@ -1464,7 +1505,11 @@ void TagsPanel::draw(bool* open)
     }
     // A folder row acts on the tags below it. Its menu has the same items as the menu of a selection of tags.
     const GroupRefs tagGroupRefs{history, [&](size_t index) { return std::vector<std::string>{"refs/tags/" + m_snapshot->tags[index].name}; },
-        RefKind::Tag, [&](size_t index) { return m_snapshot->tags[index].name; }, &m_session, m_snapshot.get()};
+        RefKind::Tag, [&](size_t index) { return m_snapshot->tags[index].name; }, &m_session, m_snapshot.get(),
+        m_snapshot->tags.size() <= kClipRows ? std::function<bool(size_t)>() : [&](size_t index) {
+            selection.add(RefKind::Tag, m_snapshot->tags[index].name);
+            return true;
+        }};
     drawTree(m_rows.tree, "tag:", filtering, [&](size_t index, const std::string& shortName) {
         const auto& t = m_snapshot->tags[index];
         const std::string full = "refs/tags/" + t.name;

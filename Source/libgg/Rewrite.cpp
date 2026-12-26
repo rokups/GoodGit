@@ -17,6 +17,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -158,7 +160,8 @@ struct Rewriter::Impl {
     bool bare = false;
     std::string zero;
     gg::conflicts::Cache conflictCache; // memory only
-    Result last;
+    std::optional<Identity> identity; // one for all commits of a rewrite
+    std::vector<std::string> created;  // by the last compute(), parents first
 
     // ---- helpers ------------------------------------------------------------------------------
     Commit commit(const std::string& id) { return lookupCommit(repo.get(), fromHexOrThrow(id)); }
@@ -421,8 +424,11 @@ struct Rewriter::Impl {
             case Choice::Base: take(c.anc); break;
             case Choice::Delete: break;
             case Choice::File: {
+                const auto text = readFile(r.file);
+                if (!text)
+                    throw std::runtime_error("cannot read " + r.file);
                 const std::uint32_t mode = c.theirs ? c.theirs->mode : c.ours ? c.ours->mode : 0100644;
-                addEntry(path, writeBlob(readFile(r.file).value_or("")), mode);
+                addEntry(path, writeBlob(*text), mode);
                 break;
             }
             }
@@ -547,17 +553,16 @@ struct Rewriter::Impl {
     std::string createCommit(const std::vector<std::string>& parents, const std::string& tree, const std::string& message,
         const git_signature* author, const git_time* committedAt = nullptr)
     {
-        git_signature* rawCommitter = nullptr;
-        git_signature* rawDefaultAuthor = nullptr;
-        if (git_signature_default_from_env(&rawDefaultAuthor, &rawCommitter, repo.get()) != 0)
-            throw std::runtime_error("please set user.name and user.email (" + lastErrorMessage() + ")");
-        Signature committer(rawCommitter);
-        Signature defaultAuthor(rawDefaultAuthor);
+        if (!identity)
+            identity = currentIdentity(repo.get());
+        const git_signature* committer = identity->committer.get();
+        Signature dated;
         if (committedAt) {
             git_signature* raw = nullptr;
-            check(git_signature_new(&raw, rawCommitter->name, rawCommitter->email, committedAt->time, committedAt->offset),
+            check(git_signature_new(&raw, committer->name, committer->email, committedAt->time, committedAt->offset),
                 "git_signature_new");
-            committer.reset(raw);
+            dated.reset(raw);
+            committer = raw;
         }
         std::vector<Commit> parentCommits;
         std::vector<const git_commit*> ptrs;
@@ -567,10 +572,62 @@ struct Rewriter::Impl {
         }
         Tree t = lookupTree(repo.get(), fromHexOrThrow(tree));
         git_oid id;
-        check(git_commit_create(&id, repo.get(), nullptr, author ? author : defaultAuthor.get(), committer.get(), nullptr,
+        check(git_commit_create(&id, repo.get(), nullptr, author ? author : identity->author.get(), committer, nullptr,
                   message.c_str(), t.get(), ptrs.size(), ptrs.data()),
             "git_commit_create");
-        return toHex(id);
+        created.push_back(toHex(id));
+        return created.back();
+    }
+
+    // Makes every created commit again with a signature (parents first) and puts the new ids into `result`.
+    // The objects must be on disk. Throws when git cannot sign.
+    void signCreated(Result& result, const gg::CancelToken& cancel)
+    {
+        std::map<std::string, std::string> signedAs;
+        const auto now = [&](std::string& id) {
+            if (const auto it = signedAs.find(id); it != signedAs.end())
+                id = it->second;
+        };
+        for (const std::string& id : created) {
+            throwIfCancelled(cancel);
+            const Commit c = commit(id);
+            const git_signature* author = git_commit_author(c.get());
+            const git_signature* committer = git_commit_committer(c.get());
+            const auto date = [](const git_signature* s) {
+                const int offset = std::abs(s->when.offset);
+                char zone[8];
+                std::snprintf(zone, sizeof zone, "%c%02d%02d", s->when.offset < 0 ? '-' : '+', offset / 60 % 100, offset % 60);
+                return "@" + std::to_string(s->when.time) + " " + zone;
+            };
+            RunRequest request;
+            request.args = {"git", "-c", "i18n.commitEncoding=UTF-8", "commit-tree", "-S"};
+            for (unsigned i = 0; i < git_commit_parentcount(c.get()); ++i) {
+                std::string parent = toHex(*git_commit_parent_id(c.get(), i));
+                now(parent);
+                request.args.insert(request.args.end(), {"-p", parent});
+            }
+            request.args.insert(request.args.end(), {"-F", "-", toHex(*git_commit_tree_id(c.get()))});
+            request.cwd = cwd;
+            request.input = commitMessage(c.get());
+            request.cancel = cancel;
+            request.env = {{"GIT_AUTHOR_NAME", author->name}, {"GIT_AUTHOR_EMAIL", author->email}, {"GIT_AUTHOR_DATE", date(author)},
+                {"GIT_COMMITTER_NAME", committer->name}, {"GIT_COMMITTER_EMAIL", committer->email}, {"GIT_COMMITTER_DATE", date(committer)}};
+            const RunResult r = run(request);
+            if (r.cancelled)
+                throw gg::Cancelled{};
+            if (!r.ok())
+                throw std::runtime_error("cannot sign the rewritten commits: " + r.message());
+            signedAs[id] = trim(r.out);
+        }
+        for (auto* ids : {&result.mapping, &result.rewritten, &result.steps})
+            for (auto& [key, id] : *ids)
+                now(id);
+        for (auto* ids : {&result.keepExtra, &result.conflicted, &result.resolved})
+            for (auto& id : *ids)
+                now(id);
+        for (auto& move : result.moves)
+            now(move.newId);
+        now(result.headAfter);
     }
 };
 
@@ -596,6 +653,7 @@ Result Rewriter::compute(const Plan& plan, const gg::CancelToken& cancel)
 {
     assertNotUiThread("Rewriter::compute");
     ++g_computeCount;
+    m->created.clear();
     Result result;
     try {
         std::map<std::string, std::string> byKey;     // step key → new commit
@@ -717,9 +775,7 @@ Result Rewriter::compute(const Plan& plan, const gg::CancelToken& cancel)
                     author = authorSig.get();
                 } else if (!pending->source.empty() && !pending->ownAuthor) {
                     Commit c = m->commit(pending->source);
-                    git_signature* raw = nullptr;
-                    check(git_signature_dup(&raw, git_commit_author(c.get())), "git_signature_dup");
-                    authorSig.reset(raw);
+                    authorSig = commitAuthor(c.get());
                     author = authorSig.get();
                 }
                 std::optional<git_time> committedAt;
@@ -784,7 +840,7 @@ Result Rewriter::compute(const Plan& plan, const gg::CancelToken& cancel)
                     p.tree = toHex(*git_commit_tree_id(t.get()));
                     p.message = commitMessage(t.get());
                     p.base = p.message;
-                    const git_signature* a = git_commit_author(t.get());
+                    const Signature a = commitAuthor(t.get());
                     p.author = Person{a->name, a->email, a->when.time, a->when.offset};
                     p.mapSource = false;
                     p.amended = target;
@@ -1227,6 +1283,22 @@ bool Rewriter::apply(const Plan& plan, Result& result, std::string& error, const
             wp->free(wp);
             check(c, "writing the rewritten objects");
         }
+        if (signsCommits(m->repo.get())) {
+            m->signCreated(result, cancel);
+        } else {
+            const std::set<std::string> fresh(m->created.begin(), m->created.end());
+            for (const auto& [original, now] : result.mapping) {
+                if (!fresh.count(now))
+                    continue; // dropped: its place went to a commit that exists
+                git_buf signature = GIT_BUF_INIT;
+                if (git_commit_header_field(&signature, m->commit(original).get(), "gpgsig") == 0)
+                    ++result.lostSignatures;
+                git_buf_dispose(&signature);
+            }
+            git_error_clear();
+        }
+    } catch (const gg::Cancelled&) {
+        throw;
     } catch (const std::exception& e) {
         error = e.what();
         return false;
