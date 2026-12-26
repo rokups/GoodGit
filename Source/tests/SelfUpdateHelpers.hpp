@@ -51,14 +51,14 @@ struct TempRoot {
 #else
                                                  std::to_string(getpid()));
 #endif
-        fs::remove_all(path, ec);
+        gg::removeTree(path, ec);
         fs::create_directories(path, ec);
     }
 
     ~TempRoot()
     {
         std::error_code ec;
-        fs::remove_all(path, ec);
+        gg::removeTree(path, ec);
     }
 
     fs::path installDir() const { return path / "inst"; }

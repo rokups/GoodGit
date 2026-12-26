@@ -53,7 +53,7 @@ fs::path registryDir()
                 return fs::path(); // empty: the registry is off
             std::atexit([] {
                 std::error_code rm;
-                fs::remove_all(tmpl, rm);
+                gg::removeTree(tmpl, rm);
             });
             return fs::path(tmpl);
         }();

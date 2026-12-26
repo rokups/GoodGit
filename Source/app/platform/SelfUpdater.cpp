@@ -1,5 +1,6 @@
 #include "platform/SelfUpdater.hpp"
 
+#include <libgg/Files.hpp>
 #include "libgg/Launch.hpp"
 #include "libgg/Thread.hpp"
 
@@ -39,7 +40,7 @@ const char* const kBusy = "Another ggui window checks for an update or has one r
 void removeAll(const fs::path& path)
 {
     std::error_code ec;
-    fs::remove_all(path, ec);
+    gg::removeTree(path, ec);
 }
 
 } // namespace
@@ -309,7 +310,7 @@ fs::path SelfUpdater::makeWorkDir(std::string& error) const
 {
     const fs::path dir = workDirOf(m_config.installDir);
     std::error_code ec;
-    fs::remove_all(dir, ec);
+    gg::removeTree(dir, ec);
 #ifdef _WIN32
     fs::create_directories(dir, ec);
     if (ec) {

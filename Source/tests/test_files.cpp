@@ -115,4 +115,21 @@ GG_TEST("files", "two threads writing one target with writeFileAtomic never mix 
     GG_CHECK(countFiles(dir) == 1);
 }
 
+GG_TEST("files", "removeTree deletes a tree, a file and nothing, without an error")
+{
+    const fs::path dir = s.root() / "tree";
+    fs::create_directories(dir / "a" / "b");
+    fs::create_directories(dir / "empty");
+    s.write(dir, "a/b/f.txt", "x");
+    s.write(dir, "g.txt", "x");
+    s.write(s.root(), "single.txt", "x");
+    std::error_code ec;
+    gg::removeTree(dir, ec);
+    GG_CHECK(!ec && !fs::exists(dir));
+    gg::removeTree(s.root() / "single.txt", ec);
+    GG_CHECK(!ec && !fs::exists(s.root() / "single.txt"));
+    gg::removeTree(dir, ec);
+    GG_CHECK(!ec);
+}
+
 } // namespace ggtest

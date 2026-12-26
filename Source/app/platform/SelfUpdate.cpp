@@ -1,6 +1,7 @@
 #include "platform/SelfUpdate.hpp"
 #include "platform/Fetch.hpp"
 
+#include <libgg/Files.hpp>
 #include "libgg/GitRunner.hpp"
 #include "util/Sha256.hpp"
 
@@ -613,7 +614,7 @@ std::optional<std::string> takeResult(const fs::path& installDir)
             return std::nullopt;
         }
     }
-    fs::remove_all(stage, ec);
+    gg::removeTree(stage, ec);
     if (result) {
         removeOldFile(installDir, kGguiName);
         removeOldFile(installDir, kGitGgName);
@@ -1001,10 +1002,10 @@ std::string stageUpdate(const fs::path& installDir, const fs::path& zipFile, con
     const fs::path stage = stageDir(installDir);
     const auto fail = [&](const std::string& error) {
         std::error_code ignored;
-        fs::remove_all(stage, ignored);
+        gg::removeTree(stage, ignored);
         return error;
     };
-    fs::remove_all(stage, ec);
+    gg::removeTree(stage, ec);
     if (ec) {
         return fail("Cannot remove the old update folder: " + ec.message());
     }
@@ -1030,7 +1031,7 @@ std::string stageUpdate(const fs::path& installDir, const fs::path& zipFile, con
     if (std::string error = checkVersion(newDir / kGitGgName, kVersionTimeout); !error.empty()) {
         return fail(error);
     }
-    fs::remove_all(unpackDir, ec);
+    gg::removeTree(unpackDir, ec);
     if (ec) {
         return fail("Cannot remove the unpacked files: " + ec.message());
     }

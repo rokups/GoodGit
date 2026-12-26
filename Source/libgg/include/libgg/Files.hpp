@@ -31,4 +31,7 @@ std::error_code writeFileAtomic(const std::filesystem::path& path, std::string_v
 // must not recreate a git directory that the user moved away. Else sets no_such_file_or_directory.
 bool makeDirsUnder(const std::filesystem::path& gitDir, const std::filesystem::path& dir, std::error_code& ec);
 
+// fs::remove_all without the endless loop of the MinGW library. A path that does not exist is no error.
+void removeTree(const std::filesystem::path& path, std::error_code& ec);
+
 } // namespace gg

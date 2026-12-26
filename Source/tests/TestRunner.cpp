@@ -6,6 +6,7 @@
 #include "util/Env.hpp"
 #include "util/Logging.hpp"
 
+#include <libgg/Files.hpp>
 #include <libgg/Git2.hpp>
 #include <libgg/GitRunner.hpp>
 #include <libgg/Thread.hpp>
@@ -502,13 +503,13 @@ fs::path artifactsDir() { return g_artifacts; }
 void removeAll(const fs::path& path)
 {
     std::error_code ec;
-    fs::remove_all(path, ec);
+    gg::removeTree(path, ec);
     if (!ec || !fs::exists(path, ec))
         return;
     for (auto it = fs::recursive_directory_iterator(path, fs::directory_options::skip_permission_denied, ec);
          !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
         fs::permissions(it->path(), fs::perms::owner_write, fs::perm_options::add | fs::perm_options::nofollow, ec);
-    fs::remove_all(path, ec);
+    gg::removeTree(path, ec);
 }
 
 double timeBudgetMs(double ms)

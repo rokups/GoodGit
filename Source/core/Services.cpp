@@ -463,7 +463,7 @@ void CloneService::start(const std::string& url, const fs::path& destination)
         };
         const gg::RunResult res = gg::run(r);
         if (!res.ok() && !existed)
-            fs::remove_all(destination, ec); // no half-cloned directory is left behind
+            gg::removeTree(destination, ec); // no half-cloned directory is left behind
         {
             std::lock_guard lock(m_mutex);
             if (res.cancelled) {

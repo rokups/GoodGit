@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #ifdef _WIN32
 #include <windows.h> // WIN32_LEAN_AND_MEAN and NOMINMAX come from the build
@@ -156,6 +157,29 @@ std::error_code writeFileAtomic(const fs::path& path, std::string_view text, std
     }
 #endif
     return ec;
+}
+
+void removeTree(const fs::path& path, std::error_code& ec)
+{
+#ifdef __MINGW32__
+    // fs::remove_all of libstdc++ tries a file for ever when it disappears between the listing and the delete
+    // (a virus scanner closes the last handle of a deleted file).
+    ec.clear();
+    std::vector<fs::path> entries{path};
+    std::error_code walk;
+    if (fs::is_directory(fs::symlink_status(path, walk)))
+        for (fs::recursive_directory_iterator it(path, walk), end; !walk && it != end; it.increment(walk))
+            entries.push_back(it->path());
+    // The entries of a directory come after it, so the reverse order empties it first.
+    for (auto entry = entries.rbegin(); entry != entries.rend(); ++entry) {
+        std::error_code failed;
+        fs::remove(*entry, failed);
+        if (failed && !ec)
+            ec = failed;
+    }
+#else
+    fs::remove_all(path, ec);
+#endif
 }
 
 } // namespace gg

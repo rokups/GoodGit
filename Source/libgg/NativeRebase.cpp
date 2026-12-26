@@ -62,7 +62,7 @@ std::optional<Group> readGroup(const fs::path& dir)
 void removeState(const fs::path& dir)
 {
     std::error_code ec;
-    fs::remove_all(dir, ec);
+    gg::removeTree(dir, ec);
     fs::remove(dir.parent_path(), ec); // only when empty
 }
 

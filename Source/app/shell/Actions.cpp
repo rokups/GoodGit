@@ -1825,7 +1825,7 @@ static void removeTree(const fs::path& dir, std::error_code& ec)
     for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ignored), end;
          !ignored && it != end; it.increment(ignored))
         fs::permissions(it->path(), fs::perms::owner_write, fs::perm_options::add | fs::perm_options::nofollow, ignored);
-    fs::remove_all(dir, ec);
+    gg::removeTree(dir, ec);
 }
 
 void Actions::submoduleRemove(const std::string& path, bool deleteData)
