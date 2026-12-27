@@ -287,8 +287,8 @@ Legend: **K** = keep as is. **M** = keep the UI entry point but map it to Git se
   test engine.
   - **N** Log file: ggui writes a rotated log file in the `logs` folder of the settings directory
     (`GGUI_PREF_PATH` replaces the directory). The file name is `ggui_<date>.log`. The file
-    rotates at midnight. ggui keeps the current file and 5 old files, and deletes the older
-    files. If ggui cannot open the file, it writes one warning to the console and continues.
+    rotates at midnight. ggui keeps the current file and 4 old files. It deletes the older
+    files at startup and at midnight. If ggui cannot open the file, it writes one warning to the console and continues.
   - **N** Log level: the setting `logLevel` in settings.json is `debug` (default) or `trace`.
     An unknown value means `debug`. The setting sets the level of the logger and of the log
     file. It applies at once. The console shows warnings and errors only. `SPDLOG_LEVEL` keeps

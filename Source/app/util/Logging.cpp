@@ -89,7 +89,31 @@ bool g_fileOpen = false;
 spdlog::level::level_enum g_fileLevel = spdlog::level::debug;
 bool g_envLevel = false; // SPDLOG_LEVEL is set: it decides the logger level, not the setting
 
-constexpr int kKeptLogFiles = 6; // the current file and 5 old files
+constexpr int kKeptLogFiles = 5; // the current file and 4 old files
+
+// ggui_YYYY-MM-DD.log
+bool isDatedLogName(const std::u8string& name)
+{
+    return name.size() == 19 && name.starts_with(u8"ggui_") && name.ends_with(u8".log")
+        && name.substr(5, 10).find_first_not_of(u8"0123456789-") == std::u8string::npos;
+}
+
+// The deletion of the spdlog sink misses the files of earlier runs when their dates have gaps. The date in the name
+// gives the order. It does not throw: a failed cleanup must not stop the log file.
+void deleteOldLogFiles(const std::filesystem::path& current) noexcept
+{
+    try {
+        std::error_code ec;
+        std::vector<std::filesystem::path> old;
+        for (const auto& entry : std::filesystem::directory_iterator(current.parent_path(), ec))
+            if (isDatedLogName(entry.path().filename().u8string()) && entry.path().filename() != current.filename())
+                old.push_back(entry.path());
+        std::sort(old.rbegin(), old.rend());
+        for (std::size_t i = kKeptLogFiles - 1; i < old.size(); ++i)
+            std::filesystem::remove(old[i], ec);
+    } catch (const std::exception&) {
+    }
+}
 
 } // namespace
 
@@ -105,8 +129,10 @@ void openLogFile()
     try {
         const std::filesystem::path dir = logDirectory();
         std::filesystem::create_directories(dir);
-        // The sink inserts the date: ggui_YYYY-MM-DD.log. It rotates at midnight and deletes the oldest file.
-        auto sink = std::make_shared<spdlog::sinks::daily_file_sink_mt>((dir / "ggui.log").string(), 0, 0, false, kKeptLogFiles);
+        // The sink inserts the date: ggui_YYYY-MM-DD.log. It rotates at midnight. The cleanup runs after each open.
+        spdlog::file_event_handlers handlers;
+        handlers.after_open = [](const spdlog::filename_t& file, std::FILE*) { deleteOldLogFiles(file); };
+        auto sink = std::make_shared<spdlog::sinks::daily_file_sink_mt>((dir / "ggui.log").string(), 0, 0, false, 0, handlers);
         sink->set_level(g_fileLevel);
         g_switch->setInner(std::move(sink));
         g_fileOpen = true;

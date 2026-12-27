@@ -13,7 +13,7 @@ namespace ggui {
 void initLogging(bool withLogFile = true);
 // The directory of the rotated log files: <settings directory>/logs.
 std::filesystem::path logDirectory();
-// Opens the rotated file ggui_<date>.log in logDirectory(): it rotates at midnight and keeps 6 files.
+// Opens the rotated file ggui_<date>.log in logDirectory(): it rotates at midnight and keeps 5 files.
 // When the file cannot be opened, one warning goes to the log and the application continues.
 void openLogFile();
 // Closes the rotated file. Does nothing when it is not open.

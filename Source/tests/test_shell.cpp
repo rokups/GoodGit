@@ -2183,6 +2183,29 @@ GG_TEST("shell", "log file: a debug message reaches the rotated file in the sett
     closeLogFile();
 }
 
+GG_TEST("shell", "log file: the open keeps the 5 latest log files")
+{
+    using namespace ggui;
+    const fs::path dir = logDirectory();
+    GG_REQUIRE(dir == fs::path(s.root()) / "prefs" / "logs");
+    fs::create_directories(dir);
+    // The dates have gaps: the sink alone does not delete such files.
+    for (int year = 2001; year <= 2007; ++year)
+        std::ofstream(dir / ("ggui_" + std::to_string(year) + "-01-01.log")) << "old\n";
+    std::ofstream(dir / "other.log") << "keep\n";
+    std::ofstream(dir / "ggui_crash.log") << "keep\n";
+    openLogFile();
+    closeLogFile();
+    int kept = 0;
+    for (const auto& entry : fs::directory_iterator(dir))
+        kept += entry.path().filename().string().rfind("ggui_2", 0) == 0;
+    GG_CHECK(kept == 5);
+    GG_CHECK(fs::exists(dir / "ggui_crash.log"));
+    GG_CHECK(!fs::exists(dir / "ggui_2003-01-01.log"));
+    GG_CHECK(fs::exists(dir / "ggui_2004-01-01.log"));
+    GG_CHECK(fs::exists(dir / "other.log"));
+}
+
 #ifndef _WIN32 // setenv and a POSIX path
 GG_TEST("shell", "log file: an unwritable GGUI_LOG_FILE does not stop initLogging")
 {
