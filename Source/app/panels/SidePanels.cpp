@@ -823,7 +823,7 @@ void RefSelection::clear()
     anchorRow = 0;
 }
 
-void branchMenuItems(Session& session, const core::Snapshot& snap, const core::BranchInfo& b)
+void branchMenuItems(Session& session, const core::Snapshot& snap, const core::BranchInfo& b, bool withVisibility)
 {
     auto& actions = session.actions();
     const bool free = actions.busy().empty();
@@ -832,6 +832,15 @@ void branchMenuItems(Session& session, const core::Snapshot& snap, const core::B
         session.revealCommit(b.target);
     if (menuItem(ICON_MS_CONTENT_COPY, "Copy name"))
         ImGui::SetClipboardText(b.name.c_str());
+    const BranchRemotes remotes = branchRemotes(snap, remotesByShortName(snap), b.name, b.upstream);
+    // Not on a row of Branches: the row has the eye button.
+    if (withVisibility) {
+        // The same refs as that button: the branch and its remote-tracking refs.
+        std::vector<std::string> refs{"refs/heads/" + b.name};
+        for (const auto* r : remotes.refs)
+            refs.push_back("refs/remotes/" + r->name);
+        visibilityMenuItem(session.history(), refs, session.history().refStoredVisible(refs.front()));
+    }
     ImGui::Separator();
     if (menuItem(ICON_MS_SWAP_HORIZ, "Check out", nullptr, false, free && !b.isHead))
         actions.checkout(b.name, false);
@@ -903,7 +912,6 @@ void branchMenuItems(Session& session, const core::Snapshot& snap, const core::B
     // The remote-tracking branch of this branch: its menu without Check out and Create local branch (the
     // local branch exists). The submenu shows for exactly one such ref; with more, the child rows of the branch
     // in the Branches panel have the menus.
-    const BranchRemotes remotes = branchRemotes(snap, remotesByShortName(snap), b.name, b.upstream);
     if (remotes.refs.size() == 1) {
         ImGui::Separator();
         if (beginMenu(ICON_MS_CLOUD, ("Remote " + remotes.refs.front()->remote).c_str(), true)) {
@@ -954,9 +962,14 @@ void BranchesPanel::branchMenu(const core::BranchInfo& b, const std::vector<std:
     ImGui::EndPopup();
 }
 
-void remoteBranchMenuItems(Session& session, const core::Snapshot& snap, const core::RemoteBranchInfo& r)
+void remoteBranchMenuItems(Session& session, const core::Snapshot& snap, const core::RemoteBranchInfo& r, bool withVisibility)
 {
     remoteRefMenuItems(session, snap, r, {true, true, nullptr, true});
+    if (withVisibility) {
+        ImGui::Separator();
+        const std::vector<std::string> refs{"refs/remotes/" + r.name};
+        visibilityMenuItem(session.history(), refs, session.history().refStoredVisible(refs.front()));
+    }
 }
 
 void BranchesPanel::remoteBranchMenu(const core::RemoteBranchInfo& r)

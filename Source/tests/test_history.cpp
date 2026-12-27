@@ -1491,6 +1491,19 @@ GG_TEST("history", "a right click on a local branch badge shows the branch menu 
     GG_CHECK_STR_EQ(s.session()->selection().id.hex(), tip);
 }
 
+GG_TEST("history", "the branch badge menu hides the branch")
+{
+    const fs::path repo = s.fixture(Recipe::Linear);
+    s.git(repo, {"branch", "side", "HEAD~2"});
+    GG_REQUIRE(s.openRepository(repo));
+    const std::string tip = s.revParse(repo, "side");
+    GG_REQUIRE(s.waitUntil([&] { return badgeShown(s, tip, "side"); }));
+    clickBadge(s, tip, "side", ImGuiMouseButton_Right);
+    ctx->MenuClick("//$FOCUSED/###history_visibility");
+    GG_CHECK(s.waitUntil([&] { return !badgeShown(s, tip, "side"); }));
+    GG_CHECK(!s.session()->history().refStoredVisible("refs/heads/side"));
+}
+
 GG_TEST("history", "an item of the branch menu works from the badge")
 {
     const fs::path repo = s.fixture(Recipe::Linear);

@@ -317,6 +317,8 @@ stays as it is (it is only limited to 50–300 % on load).
   the commit in the Detached node of Branches (`##badge_kept_menu`). The menu is drawn after the table, so it stays
   when its row scrolls out of view. The HEAD badge has no menu of its own: it shows the row context menu. A right
   click on the row outside its badges shows the row context menu. The left click and the drag of a badge are as before.
+  The two branch badge menus also have the item `###history_visibility` ("Hide in History"), which the rows of the
+  Branches panel do not have. The item of a local branch also covers its remote-tracking refs.
 - Working tree context menu: Commit… · Discard changes… · N: Stash changes… ·
   Stage all · Unstage all.
   Its items have the item spacing of the row context menu, not the zero spacing of the table.

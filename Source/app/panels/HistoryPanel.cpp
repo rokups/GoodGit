@@ -1039,14 +1039,14 @@ void HistoryPanel::drawBadgeMenu()
     switch (m_badgeMenuKind) {
     case core::RefKind::LocalBranch:
         if (const auto* b = snap.findBranch(name)) {
-            branchMenuItems(m_session, snap, *b);
+            branchMenuItems(m_session, snap, *b, true);
             found = true;
         }
         break;
     case core::RefKind::RemoteBranch:
         for (const auto& r : snap.remoteBranches)
             if (r.name == name) {
-                remoteBranchMenuItems(m_session, snap, r);
+                remoteBranchMenuItems(m_session, snap, r, true);
                 found = true;
             }
         break;
